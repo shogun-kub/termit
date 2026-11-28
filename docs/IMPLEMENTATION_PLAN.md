@@ -2539,6 +2539,21 @@ metric), §5.2.5 (completion, with the per-command flag table) and §5.2.6 (the 
 unless asked for). §5.2.2 and §5.2.3 stayed out for the reason each one states — both wait on a decision
 that is not mine to make — and they are what the next release starts with.
 
+**Proved on the lab, 2026-11-28 (checklist items 6 and 7).** Both binaries were built with
+`deploy/release --version v0.8.0`, installed over the path their units run, and reported `v0.8.0 (commit
+b4f6805, built 2026-11-28T19:34:22Z)`; the server came up on schema 11 with its mesh up to date at epoch 8,
+and the node's `sync --check` found no drift. The way back was proved twice on the same node: a corrupted
+`SHA256SUMS` was refused before anything was replaced (`does not match the release's SHA256SUMS`), and a
+valid digest over a truncated asset let the swap happen, failed the convergence (`signal: segmentation
+fault`), and put the previous binary back byte for byte with the agent still active. The lab was then put
+back on a dev build and the `.prev` copies removed.
+
+The run found one thing that is not about this build: `termit-uv doctor` on `termit-uv1` reports `warp fail
+— the tunnel exits at 134.0.104.27 without WARP`, and `warp status` says `egress: direct` with `fail: open
+(direct)`. The binary from before the release said exactly the same, so it is the lab's WARP registration or
+its path, not 0.8.0. It is recorded because it is the failure mode §5.2.4's egress measurement exists to
+make visible, and because it means the lab cannot stand in for the production pass on anything WARP touches.
+
 #### 5.2.1 Several MNs in one mesh
 
 Today one MN is the only authority: it owns the SQLite registry, derives every pair credential from its
