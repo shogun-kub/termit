@@ -394,6 +394,7 @@ journalctl -u termit-mn -f
 | `termit-mn update` | поставить самый свежий опубликованный релиз: `--check` (по умолчанию) только сообщает, `--apply` заменяет бинарник и перезапускает службу |
 | `termit-mn firewall` | собственная таблица сервера: `status`, `on`, `off`, `confirm`, `refresh`, `restore` |
 | `termit-mn bans`, `termit-mn guard` | движок банов на сервере |
+| `termit-mn completion` | напечатать скрипт автодополнения для bash или zsh |
 | `termit-mn version` | версия сборки и протокола |
 
 Админ-команды общаются с работающим сервером через unix-сокет (`/run/termit/mn/admin.sock`) и

@@ -2331,12 +2331,13 @@ can be cut anywhere.
 - **`uv show` as the operator's answer.** `termit-mn uv show <node>` gains the last probe's detail, the
   transports the node serves, when it is next checked, and its subscription URL — so "check this person's
   node" and "send them the link" are one command instead of three.
-- **Completion for both binaries.** `termit-uv completion bash|zsh` and `termit-mn completion …`, generated
-  from the same flag definitions the parser uses, so it cannot drift from the commands.
+- **Completion for both binaries.** `termit-uv completion bash|zsh` and `termit-mn completion …`, built
+  from a tree a test holds to the help text so the two cannot drift apart (§5.2.5). Flags a single command
+  owns join it when the flag registry does.
 
 Open when implemented: whether the page's copy button is worth inline script at all (clipboard APIs are
-gated, and a plain selectable link is already copyable), and whether completion ships in the binaries or in
-the packaging — the binaries are the only thing we control on both.
+gated, and a plain selectable link is already copyable). The completion half is settled: it ships in the
+binaries, the only thing we control on both (§5.2.5).
 
 ### 4.4 Update offers: the node follows the server, the server follows GitHub
 
@@ -2916,13 +2917,29 @@ Two things the run found:
 
 #### 5.2.5 Completion for both binaries
 
-`termit-uv completion bash|zsh` and `termit-mn completion …`, generated from the same flag definitions the
-parser uses, so it cannot drift from the commands (§4.3). It was deferred out of `0.7.0` for the reason §4.2
-records: both binaries declare their flags inside each command, so there is no registry to generate a script
-from — "building one is a 0.8.0 item, not a polish task".
+`termit-uv completion bash|zsh` and `termit-mn completion …`. It was deferred out of `0.7.0` for the reason
+§4.2 records: both binaries declare their flags inside each command, so there is no registry to generate a
+script from — "building one is a 0.8.0 item, not a polish task".
 
-The constraint: the flag registry comes first. The open question stays open with it — whether completion
-ships in the binaries or in the packaging, "the binaries are the only thing we control on both" (§4.3).
+**Built on `dev`, 2026-11-28, for the names and not for the flags.** One package (`internal/complete`)
+renders both scripts from a tree that sits beside the usage text in each binary and holds the commands, the
+subcommands and the few flags every command takes. A test in each binary holds that tree to the commands the
+help prints, so a command added to one without the other fails the suite instead of quietly dropping out of
+completion; the scripts are generated from the tree rather than carrying a second copy of it.
+
+Flags a single command owns are **not** completed, and the reason is the same one §4.2 recorded. The
+obvious shortcut — run `<command> --help` and read the flag names back — was rejected: it turns printing a
+script into sixty command runs, and nothing in the tree guarantees that every one of them stops at `--help`
+before it acts. A completion script must not be able to apply a firewall table, and "every command parses
+its flags before it does anything" is an invariant no test holds. That shortcut is what a flag registry is
+for, and the registry is the remaining item, not a polish task on top of this one.
+
+The open question is answered by the implementation: the scripts ship in the binaries, because the binaries
+are the only thing we control on both boxes.
+
+**Proved on the lab, 2026-11-28.** `bash -n` and `zsh -n` accept both scripts, and the bash one, sourced in
+a real shell, completed `dev<TAB>` → `device`, `firewall o<TAB>` → `on off`, `upgrade --to v0.8.0 <TAB>` →
+the flags only (a flag's value is never mistaken for a subcommand), and `--config /etc/termit<TAB>` → paths.
 
 #### 5.2.6 A second rendering of the profile: VLESS over WebSocket
 

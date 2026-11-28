@@ -82,6 +82,8 @@ func run(args []string, stdout, stderr *os.File) int {
 		return runGuard(args[1:], stdout, stderr)
 	case "admin":
 		return runAdmin(args[1:], stdout, stderr)
+	case "completion":
+		return runCompletion(args[1:], stdout, stderr)
 	case "update":
 		return runUpdate(args[1:], stdout, stderr)
 	case "menu":
@@ -115,6 +117,7 @@ Admin:
   check        run health checks now (one node, or the whole mesh with --all)
   policy       read and change scheduler thresholds
   admin        rotate the admin token (the credential every admin command uses)
+  completion   write a bash or zsh completion script
   update       replace the binary with the newest release; --check reports, --apply installs and restarts
   sub          rotate the subscription token of one node
   home         hand a node over to another server, or adopt a gone server's nodes

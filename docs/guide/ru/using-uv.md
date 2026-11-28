@@ -307,11 +307,17 @@ self-check:   ok 2026-11-10T11:17:04Z
 | `termit-uv firewall` | межсетевой экран на хосте: `status`, `on`, `off`, `confirm`, `rollback`, `refresh`, `restore` | `--ssh-from`, `--default-deny`, `--dry-run` |
 | `termit-uv bans` | что решил движок банов: `list`, `offenders`, `block IP`, `unban IP`, `unblock IP` | |
 | `termit-uv guard` | движок банов: `status`, `run --once` | |
+| `termit-uv completion` | напечатать скрипт автодополнения для оболочки | `bash`, `zsh` |
 | `termit-uv version` | версия сборки и протокола | |
 
 Команды, которые читают конфигурацию, принимают `--config <path>`, а у большинства есть `-v`/`--verbose`.
 Необязательная половина защиты — `firewall`, `bans` и `guard` — выключена, пока не попросите; ей посвящена
 страница [Защита узла](hardening.md).
+
+**Дополнение по Tab.** `termit-uv completion bash > ~/.local/share/bash-completion/completions/termit-uv`
+дополняет команды, их подкоманды и флаги, общие для всех команд. В zsh работает
+`termit-uv completion zsh > "${fpath[1]}/_termit-uv"`, а обе оболочки могут вместо этого подгрузить скрипт
+из стартового файла. Флаги отдельной команды пока не дополняются.
 
 ## Рецепты
 

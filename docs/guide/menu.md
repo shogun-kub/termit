@@ -192,6 +192,8 @@ systemd unit or answers a question no menu screen can ask, and each is a decisio
   interactive use.
 - `version` — printed in the header above every screen.
 - `menu` — it is the menu.
+- `completion` — it writes a script for the owner's shell, which lands in a start-up file once. Shell text
+  is not a menu action, and a menu screen that printed it would be a screen nobody could read.
 - `termit-mn uv forget --force` — the menu forgets a node that is already removed, after one confirmation.
   `--force` drops this server's copy of a row another **server** homes: a repair for a mesh, done after
   reading which of the two records is real, so it stays in the CLI where the id can be quoted.

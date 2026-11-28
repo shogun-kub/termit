@@ -184,6 +184,7 @@ var everyCommand = map[string]struct {
 	"upgrade":    {menu: i18n.MenuUpgradeLabel, why: "--check is a flag of the entry, not a second line"},
 	"migrate":    {menu: i18n.MenuMigrateLabel},
 	"agentkey":   {menu: i18n.MenuAgentKeyLabel},
+	"completion": {why: "a script for the owner's shell, written once into a start-up file"},
 	"warp":       {menu: i18n.MenuWarpLabel},
 	"warp-relay": {why: "the loopback relay's own unit runs it; no operator action"},
 	"firewall":   {menu: i18n.MenuFirewallLabel, why: "rollback belongs to the rollback timer"},

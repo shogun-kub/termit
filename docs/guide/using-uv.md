@@ -305,11 +305,17 @@ interval. You do not need a timer of your own; the systemd units are installed b
 | `termit-uv firewall` | the host firewall: `status`, `on`, `off`, `confirm`, `rollback`, `refresh`, `restore` | `--ssh-from`, `--default-deny`, `--dry-run` |
 | `termit-uv bans` | what the ban engine decided: `list`, `offenders`, `block IP`, `unban IP`, `unblock IP` | |
 | `termit-uv guard` | the ban engine: `status`, `run --once` | |
+| `termit-uv completion` | write a shell completion script | `bash`, `zsh` |
 | `termit-uv version` | build and protocol version | |
 
 Commands that read the configuration accept `--config <path>`, and most take `-v`/`--verbose`. The hardening
 half — `firewall`, `bans` and `guard` — stays off until you ask: [Hardening a node](hardening.md) is their
 page.
+
+**Tab completion.** `termit-uv completion bash > ~/.local/share/bash-completion/completions/termit-uv`
+completes the commands, their subcommands and the flags every command shares; zsh takes
+`termit-uv completion zsh > "${fpath[1]}/_termit-uv"`, and either shell can source the script from its
+start-up file instead. Flags a single command owns are not completed yet.
 
 ## Recipes
 
