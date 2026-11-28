@@ -361,12 +361,15 @@ termit_mn_nodes{state="active"} 3
 termit_mn_check_queue_due 0
 termit_mn_prober_up 1
 termit_mn_checks_total{result="ok"} 42
+termit_mn_probe_vantage_total{vantage="mn2"} 7
 termit_mn_certificate_expiry_timestamp_seconds 1801439850
 ```
 
 Alert on: `up` missing, `certificate_expiry_timestamp_seconds` under a week away, `check_queue_due`
 growing, `prober_up 0`, and a rising `checks_total{result="failed"}`. Node-level detail stays in
-`termit-mn uv show` and the logs — the endpoint deliberately has no inventory.
+`termit-mn uv show` and the logs — the endpoint deliberately has no inventory. `termit_mn_probe_vantage_total`
+appears only when a peer answered (see [A second vantage](../OPERATIONS.md) §5.1), so its absence on a
+server that delegates means the peer is saying nothing.
 
 Logs go to the journal, structured, with node identifiers and never with credentials:
 

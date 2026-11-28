@@ -360,12 +360,16 @@ termit_mn_nodes{state="active"} 3
 termit_mn_check_queue_due 0
 termit_mn_prober_up 1
 termit_mn_checks_total{result="ok"} 42
+termit_mn_probe_vantage_total{vantage="mn2"} 7
 termit_mn_certificate_expiry_timestamp_seconds 1801439850
 ```
 
 На что ставить алерты: пропал `up`, `certificate_expiry_timestamp_seconds` меньше недели,
 растёт `check_queue_due`, `prober_up 0`, растёт `checks_total{result="failed"}`. Детали по узлам
 остаются в `termit-mn uv show` и журналах — у этого адреса намеренно нет инвентаря.
+Строка `termit_mn_probe_vantage_total` появляется только когда ответил пир
+(см. [Второй обзор](../OPERATIONS.md) §5.1), поэтому её отсутствие на сервере с делегированием
+значит, что пир молчит.
 
 Сервер ведёт журнал systemd — структурированный, с идентификаторами узлов и без учётных данных:
 

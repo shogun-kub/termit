@@ -420,11 +420,16 @@ func TestTheObserverSeesTheOtherOutcomes(t *testing.T) {
 
 // recordingObserver keeps what the runner reported.
 type recordingObserver struct {
-	seen []string
+	seen     []string
+	vantages []string
 }
 
 func (o *recordingObserver) ObserveCheck(result string, _ time.Duration) {
 	o.seen = append(o.seen, result)
+}
+
+func (o *recordingObserver) ObserveVantage(peer string) {
+	o.vantages = append(o.vantages, peer)
 }
 
 func TestARequeueIsNotAWholeCycle(t *testing.T) {
@@ -567,7 +572,9 @@ func TestASecondVantageRescuesANodeThisServerCannotReach(t *testing.T) {
 			}))
 			defer peer.Close()
 
+			observer := &recordingObserver{}
 			r := runner(db, &rejectingProber{}, staticTargeter{ok: true})
+			r.Metrics = observer
 			r.Vantage = func(store.UV) (*probe.Vantage, bool) {
 				return &probe.Vantage{
 					Name:    "mn2",
@@ -583,6 +590,10 @@ func TestASecondVantageRescuesANodeThisServerCannotReach(t *testing.T) {
 			}
 			if len(cycles) != 1 || cycles[0].Event != test.wantEvent {
 				t.Fatalf("cycles = %v, want %v", ids(cycles), test.wantEvent)
+			}
+			// The counter an operator watches to see that delegation is happening, and who is answering.
+			if len(observer.vantages) != 1 || observer.vantages[0] != "mn2" {
+				t.Errorf("metrics saw %v, want the peer that answered", observer.vantages)
 			}
 		})
 	}

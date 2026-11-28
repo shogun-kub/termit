@@ -819,9 +819,12 @@ A peer that is down, has no prober, or answers from a cycle that has already pas
 one answered — `last probe: … ok via mn2` — so an `ok` this server did not produce cannot be mistaken for
 its own.
 
-Known limit: `termit-mn status` does not yet say "no external vantage" for a delegated node whose peer is
-gone (decision 3 in `IMPLEMENTATION_PLAN.md` §5.2.4). The check history and `uv show` are where that shows
-today.
+`termit-mn status` prints the delegation itself — `vantage: mn2 for node1.example.com`, or
+`vantage: none — a node only this server cannot reach stays unreachable` — so an operator looking at a
+node's failure knows whether a second pair of eyes was ever configured for it. The line is configuration,
+not liveness: whether the peer is answering right now is in `uv show` and the check history. `/metrics`
+then counts what a peer answered under `termit_mn_probe_vantage_total{vantage="mn2"}`, so a delegation
+that stopped producing verdicts is visible on a dashboard instead of only in a journal.
 
 ## 6. Egress: WARP
 

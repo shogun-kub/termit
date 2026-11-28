@@ -2915,6 +2915,24 @@ Two things the run found:
    blocked. That is the state machine's existing rule, not a defect — but it means a delegation buys time
    (the peer answers before the streak runs out), not immunity.
 
+**The two gaps the run left are closed on `dev`, 2026-11-28.** `termit-mn status` prints the delegation
+itself, `vantage: mn2 for node1.example.com` or `vantage: none — a node only this server cannot reach stays
+unreachable`, and it prints it outside the server block, because "nothing outside watches this node" is a
+configuration fact an operator needs even when the server is not answering. The line is configuration, not
+liveness: a peer that has gone quiet still shows as configured, which is the honest statement, and `uv
+show` remains where a live answer or its absence shows. `/metrics` counts what a peer answered under
+`termit_mn_probe_vantage_total{vantage="mn2"}`: no series means no delegation produced a verdict, so a
+delegation that quietly stopped working is visible on a dashboard instead of only in a journal. The
+observer interface grew one method rather than a second package dependency, and the counter is recorded
+where the answer is recorded, so the two cannot disagree.
+
+**What stays open, and why it is not a to-do.** A check per rendering (the WebSocket one §5.2.6 added)
+would mean two tunnels per node in the prober's generated config and a verdict the state machine has no
+place for: "it serves over XHTTP but not over ws" is not `ok` and not `failed`, so the first thing the
+check would need is a new answer shape that nothing consumes yet. That is the rule §5.3.2 was parked on, and
+no operator has hit a ws-only failure. The shallow alternative — fetch the ws location and treat a 404 as a
+failure — would test nginx's routing rather than the node, and would still have nowhere to put its verdict.
+
 #### 5.2.5 Completion for both binaries
 
 `termit-uv completion bash|zsh` and `termit-mn completion …`. It was deferred out of `0.7.0` for the reason

@@ -78,6 +78,10 @@ const (
 // counters and a latency histogram without the state machine knowing what a metric is.
 type CheckObserver interface {
 	ObserveCheck(result string, took time.Duration)
+	// ObserveVantage is told about a cycle whose verdict came from a peer instead of this process
+	// (docs/IMPLEMENTATION_PLAN.md §5.2.4): a node that looks reachable only because someone else said
+	// so is a fact worth counting.
+	ObserveVantage(peer string)
 }
 
 // Runner checks nodes on a schedule and applies the transition table to what it finds.
@@ -196,6 +200,9 @@ func (r *Runner) runCycle(ctx context.Context, node store.UV, retries RetryPolic
 			if result, err := vantage.Probe(ctx, target); err == nil && !result.Unknown() {
 				if err := r.record(ctx, node.ID, target.Transport, result); err != nil {
 					return cycle, err
+				}
+				if r.Metrics != nil && ctx.Err() == nil {
+					r.Metrics.ObserveVantage(result.Vantage)
 				}
 				if result.OK {
 					// Another network reached it, so the node serves; this overrules the local failure.

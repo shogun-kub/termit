@@ -87,6 +87,9 @@ func runStatus(args []string, stdout, stderr io.Writer) int {
 				server.Certificate.NotAfter.UTC().Format(time.RFC3339), server.Certificate.DaysUntil)
 		}
 	}
+	// The second observer is configuration, not runtime: the line belongs outside the server block so a
+	// server that is not answering still says whether anything outside watches its nodes.
+	fmt.Fprintf(stdout, "vantage:  %s\n", describeVantage(cfg.Prober.Vantage))
 	// Replication is only worth a line when this server has peers; best effort like the server block, so a
 	// single-server status never depends on an operation it has no use for.
 	var meshState admin.MeshState
@@ -246,6 +249,18 @@ func describeProber(up bool, detail string) string {
 		detail = "no probe worker"
 	}
 	return "unavailable — every check reports unknown (" + detail + ")"
+}
+
+// describeVantage says whether a peer on another network watches any of this server's nodes, and which.
+//
+// A server without one says so with the consequence, because the mistake this line prevents is an
+// operator reading "unavailable" as a verdict about a node that a second pair of eyes would have
+// rescued (docs/OPERATIONS.md §5.1).
+func describeVantage(v *config.Vantage) string {
+	if !v.Valid() {
+		return "none — a node only this server cannot reach stays unreachable"
+	}
+	return v.Peer + " for " + strings.Join(v.Domains, ", ")
 }
 
 // describeQueue renders the scheduler's backlog: how many nodes are overdue, how late the oldest one

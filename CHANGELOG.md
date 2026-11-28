@@ -14,6 +14,13 @@ pre-releases, and whoever installs the release skipped them.
   completion together with the help. Flags a single command owns are not completed yet: they are declared
   inside that command's own flag parser, and a second copy would drift until there is one registry.
 
+- **The second vantage is visible without reading a journal.** `termit-mn status` prints `vantage: mn2 for
+  node1.example.com`, or `vantage: none — a node only this server cannot reach stays unreachable`, so an
+  operator looking at a node's failure knows whether anything else was watching it; the line is
+  configuration, and `uv show` stays the live answer. `/metrics` counts the checks a peer answered under
+  `termit_mn_probe_vantage_total{vantage="mn2"}`, so a delegation that stopped producing verdicts is a flat
+  series on a dashboard.
+
 - **A server can ask a peer on another network about a node it cannot reach.** `prober.vantage` names one
   peer from `mesh.peers` and the domains it is asked about; on `POST {prefix}/peer/probe` that peer runs
   its own prober against one target and answers with what it saw and when. The home server asks only after
