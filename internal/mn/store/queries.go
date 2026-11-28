@@ -131,14 +131,14 @@ type Admin struct {
 
 // Check is one probe result.
 type Check struct {
-	ID         int64
-	UVID       string
-	At         time.Time
-	Kind       string
-	OK         bool
-	LatencyMS  int
-	ErrorClass string
-	DetailJSON string
+	ID         int64     `json:"id"`
+	UVID       string    `json:"uv_id"`
+	At         time.Time `json:"at"`
+	Kind       string    `json:"kind"`
+	OK         bool      `json:"ok"`
+	LatencyMS  int       `json:"latency_ms"`
+	ErrorClass string    `json:"error_class,omitempty"`
+	DetailJSON string    `json:"detail,omitempty"`
 }
 
 // Event is one state transition.

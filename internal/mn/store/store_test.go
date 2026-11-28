@@ -3,10 +3,12 @@ package store_test
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -670,5 +672,36 @@ func TestTheWantedEgressIsKeptApartFromTheMeasurement(t *testing.T) {
 	}
 	if got.EgressWant != "warp" {
 		t.Errorf("an empty report erased the intention: %q", got.EgressWant)
+	}
+}
+
+// The CLI decodes this over the admin socket with snake_case tags. Without them the row marshalled with Go
+// field names, the class and the latency silently decoded as zero, and `uv show` printed "failed ()" for
+// every failure — the lab found it (docs/IMPLEMENTATION_PLAN.md §5.2.4).
+func TestACheckRowKeepsItsWireShape(t *testing.T) {
+	t.Parallel()
+	at := time.Date(2026, 11, 28, 16, 20, 44, 0, time.UTC)
+	body, err := json.Marshal(store.Check{
+		ID: 1, UVID: "uv_1", At: at, Kind: "probe", OK: false,
+		LatencyMS: 1200, ErrorClass: "timeout", DetailJSON: `{"transport":"vless"}`,
+	})
+	if err != nil {
+		t.Fatalf("Marshal: %v", err)
+	}
+	for _, want := range []string{`"at"`, `"ok"`, `"kind"`, `"latency_ms"`, `"error_class"`, `"detail"`} {
+		if !strings.Contains(string(body), want) {
+			t.Errorf("the row is missing %s: %s", want, body)
+		}
+	}
+	var decoded struct {
+		OK         bool   `json:"ok"`
+		LatencyMS  int    `json:"latency_ms"`
+		ErrorClass string `json:"error_class"`
+	}
+	if err := json.Unmarshal(body, &decoded); err != nil {
+		t.Fatalf("Unmarshal: %v", err)
+	}
+	if decoded.LatencyMS != 1200 || decoded.ErrorClass != "timeout" {
+		t.Errorf("decoded = %+v", decoded)
 	}
 }

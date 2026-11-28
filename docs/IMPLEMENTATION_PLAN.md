@@ -2895,9 +2895,24 @@ per-vantage key the item sketched: inside a mesh that key already exists, and a 
 secret to rotate for no new property. A vantage outside the mesh would need one, and that is the case this
 build does not cover.
 
-Not yet proved: no live `peer/probe` call between two servers has run. Both ends are covered by tests
-(an HTTP test server on each side) and the acceptance list below still has to be walked on the lab, which
-has the two MNs it needs.
+**Proved on the lab, 2026-11-28.** With `prober.vantage` pointing at `mn2` and the path to `termit-uv1.lan`
+cut with an `nft` rule, `termit-mn check now` on the home server reported `class: timeout` while the node
+stayed `active`, and `uv show` printed `last probe: … ok via mn2`; the check row carries
+`{"transport":"vless","vantage":"mn2"}`. Removing the rule returned the next cycle to a plain `ok`, with
+no vantage. Stopping `mn2` and cutting the path again produced only the local failure — no vantage row, no
+`via`, and the node went `active → unavailable` on its own evidence, exactly as it did before this item
+existed.
+
+Two things the run found:
+
+1. **`uv show` printed `failed ()` for every failed check, and no latency for any check.** `store.Check`
+   had no JSON tags, so the admin socket sent Go field names while the CLI decoded snake_case: the class
+   and the latency were silently zero. Fixed with tags on the row, and `TestACheckRowKeepsItsWireShape`
+   pins the shape the CLI decodes. The bug predates this item and hid inside every `uv show`.
+2. **A node whose only reachable path is the vantage still degrades on a peer outage.** With the peer
+   stopped, one failed cycle moved the node to `unavailable`; the grace streak then decides whether it is
+   blocked. That is the state machine's existing rule, not a defect — but it means a delegation buys time
+   (the peer answers before the streak runs out), not immunity.
 
 #### 5.2.5 Completion for both binaries
 
