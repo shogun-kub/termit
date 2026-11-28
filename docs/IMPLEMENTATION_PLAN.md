@@ -2696,18 +2696,38 @@ so a node's poll triggers its sync within one cycle instead of waiting a day, an
 lower of the two nodes' epochs, so pairs across servers keep their old value until the entry lands on both.
 `status` prints the epoch, which is how two servers that disagree are found.
 
-What the replication slice still owes: the lab pair — `TERMIT_LAB_MN2` is wired in the harness but the
-scenario is unwritten, and a single-server lab cannot prove a partition, so the split-brain rules stay unit
-tests.
-
 Acceptance: two MNs and two UVs. A node enrolled on A appears on B and in a subscription B renders; a
 block on A reaches B and the peer's next sync; replaying a delivered event changes nothing; a gap is
 refused rather than papered over; a payload that does not decode is refused without advancing the cursor;
 snapshot-then-events converges to the same rows as the home. A partition admits no replica enrollment and
 no epoch bump; a schema mismatch refuses replication but keeps serving the last good snapshot. A write
-carrying a stale `home_term` is refused. The lab's second MN (`termit-mn2`, `TERMIT_LAB_MN2`) exists since
-2026-11-27; the suite grows with the code. Two MNs on one bridge prove the happy path, not a partition —
-the split-brain rules are unit tests, not lab ones.
+carrying a stale `home_term` is refused.
+
+**The lab pair is written and green, 2026-11-28.** `test/lab/replication_test.go` holds ten drills over
+`termit-mn` and `termit-mn2`, and the earlier note here — "the scenario is unwritten", "two MNs on one
+bridge prove the happy path, not a partition" — was stale: the drills cut the link with an `nft` table of
+their own, so a partition is exactly what the lab does prove. All ten were run against the current build
+installed on both servers, with the mesh built by hand (`OPERATIONS.md` §3.4), starting from epoch 7:
+
+| drill | what it breaks | result |
+|---|---|---|
+| `PeerDown` | stops the replica's unit | pass, 53 s |
+| `Partition` | drops the home's traffic to the peer on `:443` with `nft` while both keep running | pass, 176 s |
+| `Restart` | `SIGKILL`s the replica's process | pass, 62 s |
+| `SnapshotOnGap` | rewrites the home's journal so the peer's cursor no longer fits | pass, 50 s |
+| `ReadOnlySync` | points a node at the replica while its home is alive | pass, 50 s |
+| `Handoff` | moves a live node to the other server and back, with a new agent key | pass, 23 s |
+| `AdoptGoneHome` | kills a home so the replica adopts its rows with the keys they already have | pass, 26 s |
+| `EpochRotation` | rotates every pair credential in the mesh | pass, 35 s |
+| `AdoptMissesNewNode` | enrolls a node while the replica was blind, then adopts the home's rows | pass, 82 s |
+| `SplitMerge` | blocks a node on one side while the mesh is split, then merges | pass, 43 s |
+
+After the run both servers agreed without an operator: the home applied 169 entries from the replica, the
+replica 639 from the home, the epoch at 8 (the rotation is one-way, which is what it is), three nodes
+`active`, and no `nft` table left behind. What still rests on unit tests alone is the *simultaneous* split
+brain — two servers that both accepted writes for the same node on the same day — because a drill that
+stops one side proves a partition, not two divergent journals meeting later; `SplitMerge` covers the half
+that can be staged, the adoption winning on the higher home term.
 
 #### 5.2.2 Traffic limits per node
 
