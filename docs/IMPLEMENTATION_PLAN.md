@@ -2905,11 +2905,10 @@ The four decisions the item listed, as taken:
    nothing else. Under a shared master key a peer derives pair credentials anyway, so this is not new power
    inside a mesh; the explicit `domains` list is what keeps it from being new power outside one.
 3. **Who picks the peer** — the operator, by name, in the configuration. No automatic selection: the
-   topology is a decision, not an inference. What is missing from this build: `termit-mn status` does not say
-   "no external vantage" for a node whose peer is gone, so a delegation that stopped working is visible in
-   `uv show` and the check history, not in `status`.
+   topology is a decision, not an inference.
 4. **Visibility of the vantage** — every served verdict names it, in the check row's detail and in
-   `uv show`. Metrics do not yet carry it.
+   `uv show`; `status` names the delegation and `/metrics` counts the answers (both closed 2026-11-28,
+   below).
 
 Authentication reuses the mesh credential (`mesh.PullToken` over the shared master key) instead of the
 per-vantage key the item sketched: inside a mesh that key already exists, and a second one would be one more
