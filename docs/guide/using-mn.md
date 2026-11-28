@@ -398,7 +398,7 @@ journalctl -u termit-mn -f
 | `termit-mn update` | install the newest published release; `--check` (the default) reports, `--apply` replaces the binary and restarts the unit |
 | `termit-mn firewall` | the server's own table: `status`, `on`, `off`, `confirm`, `refresh`, `restore` |
 | `termit-mn bans`, `termit-mn guard` | the ban engine on the server |
-| `termit-mn completion` | write a bash or zsh completion script for the commands above |
+| `termit-mn completion` | write a bash or zsh completion script for the commands above and their flags |
 | `termit-mn version` | build and protocol version |
 
 Admin commands talk to the running server over a unix socket (`/run/termit/mn/admin.sock`) and

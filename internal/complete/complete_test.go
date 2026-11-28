@@ -32,12 +32,16 @@ func TestCommandsIsTheTopLevelWithoutRepeats(t *testing.T) {
 
 func TestTheScriptCarriesEveryPath(t *testing.T) {
 	t.Parallel()
-	script := Script{Bin: "termit-test", Tree: testTree, Common: []string{"--config"}}.Bash()
+	script := Script{
+		Bin:   "termit-test",
+		Tree:  testTree,
+		Flags: map[string]string{"uv show": "--json --token-file"},
+	}.Bash()
 	for _, want := range []string{
 		`"") echo "init doctor device uv" ;;`,
 		`"device") echo "list add remove" ;;`,
 		`"uv check") echo "now" ;;`,
-		`--config`,
+		`"uv show") echo "--json --token-file" ;;`,
 		`complete -F _termit_test termit-test`,
 	} {
 		if !strings.Contains(script, want) {
@@ -50,7 +54,7 @@ func TestTheScriptCarriesEveryPath(t *testing.T) {
 // is a completion that silently does nothing. Skipped where the shell is not installed.
 func TestTheScriptsAreValidShell(t *testing.T) {
 	t.Parallel()
-	script := Script{Bin: "termit-test", Tree: testTree, Common: []string{"--config", "--help"}}
+	script := Script{Bin: "termit-test", Tree: testTree, Flags: map[string]string{"uv show": "--json"}}
 	for _, tc := range []struct {
 		shell string
 		text  string

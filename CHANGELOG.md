@@ -8,11 +8,11 @@ pre-releases, and whoever installs the release skipped them.
 ### Added
 
 - **Both binaries complete their own command lines.** `termit-uv completion bash|zsh` and
-  `termit-mn completion bash|zsh` write a script with the commands, their subcommands and the flags every
-  command shares; source it from a shell start-up file, or drop it where that shell looks for
-  completions. The script is built from the same command tree the help prints, so a new command reaches
-  completion together with the help. Flags a single command owns are not completed yet: they are declared
-  inside that command's own flag parser, and a second copy would drift until there is one registry.
+  `termit-mn completion bash|zsh` write a script with the commands, their subcommands and the flags each
+  one takes; source it from a shell start-up file, or drop it where that shell looks for completions. The
+  script is built from the same command tree the help prints, so a new command reaches completion together
+  with the help, and the flag table is held to the flag declarations in the source by a test that reads it
+  rather than running a command.
 
 - **The second vantage is visible without reading a journal.** `termit-mn status` prints `vantage: mn2 for
   node1.example.com`, or `vantage: none — a node only this server cannot reach stays unreachable`, so an

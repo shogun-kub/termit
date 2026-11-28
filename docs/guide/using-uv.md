@@ -313,9 +313,9 @@ half — `firewall`, `bans` and `guard` — stays off until you ask: [Hardening 
 page.
 
 **Tab completion.** `termit-uv completion bash > ~/.local/share/bash-completion/completions/termit-uv`
-completes the commands, their subcommands and the flags every command shares; zsh takes
+completes the commands, their subcommands and every flag the command in front of you takes; zsh takes
 `termit-uv completion zsh > "${fpath[1]}/_termit-uv"`, and either shell can source the script from its
-start-up file instead. Flags a single command owns are not completed yet.
+start-up file instead.
 
 ## Recipes
 

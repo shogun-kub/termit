@@ -37,14 +37,61 @@ menu
 help
 `)
 
-// completionScript is what both shells are rendered from. Only the flags every command takes are here:
-// `--verbose` is on most of them, and completing a flag the command in front of you rejects is worse than
-// completing none.
+// uvFlagWords is the flags each command path takes, as shell words. It is kept by hand because every
+// command declares its flags inside its own flag set; TestTheCompletedFlagsExist holds it to those
+// declarations by reading this package's source, so a name here that no command declares fails the
+// suite. `--help` is not listed: every command that parses flags accepts it, and the script adds it.
+var uvFlagWords = map[string]string{
+	"agent":             "--config --once --verbose",
+	"agentkey":          "--config --install --verbose",
+	"bans block":        "--config",
+	"bans list":         "--config --json",
+	"bans offenders":    "--config --json",
+	"bans unban":        "--config",
+	"bans unblock":      "--config",
+	"device add":        "--config --label --uuid",
+	"device list":       "--config",
+	"device remove":     "--config",
+	"doctor":            "--config --json --verbose",
+	"enroll":            "--config --force --invite --mn --no-sync",
+	"firewall confirm":  "--config",
+	"firewall off":      "--config --dry-run",
+	"firewall on":       "--config --default-deny --dry-run --ssh-from",
+	"firewall refresh":  "--config --dry-run --url",
+	"firewall restore":  "--config --dry-run",
+	"firewall rollback": "--config",
+	"firewall status":   "--config --json",
+	"guard run":         "--config --once",
+	"guard status":      "--config --json",
+	"init": "--acme-ca --acme-skip-tls-verify --agent-key-file --config --decoy-template --domain --dry-run" +
+		" --email --happ-fragment --harden --hysteria --locale --mn --no-hysteria --no-profile-ws --no-warp" +
+		" --only --profile-ws --relocate --skip --warp --warp-family --warp-selected --warp-transport" +
+		" --xray-download-base --xray-version",
+	"menu":        "--config",
+	"migrate":     "--config --domain --no-sync --relocate --verbose",
+	"net":         "--json --seconds --verbose",
+	"options":     "--config --quiet --rotate --verbose",
+	"renew-cert":  "--config --force",
+	"renew-site":  "--config --dry-run --seed --template --verbose",
+	"status":      "--config --json --verbose",
+	"sync":        "--check --config --dry-run",
+	"unblock":     "--config --domain --no-sync --verbose --vless-url",
+	"uninstall":   "--config --dry-run --purge --verbose",
+	"upgrade":     "--check --config --release-base --to --verbose",
+	"uri":         "--config --label",
+	"warp":        "--config --json --verbose",
+	"warp mode":   "--config --selected --verbose",
+	"warp rotate": "--config --verbose",
+	"warp-relay":  "--listen --upstream --verbose",
+	"wizard":      "--config --fresh --verbose",
+}
+
+// completionScript is what both shells are rendered from.
 func completionScript() complete.Script {
 	return complete.Script{
-		Bin:    "termit-uv",
-		Tree:   uvCommands,
-		Common: []string{"--config", "--help"},
+		Bin:   "termit-uv",
+		Tree:  uvCommands,
+		Flags: uvFlagWords,
 	}
 }
 

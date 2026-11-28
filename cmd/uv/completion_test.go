@@ -4,6 +4,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/shogun-kub/termit/internal/complete"
 )
 
 // A tree that misses a command is a completion that silently does not offer it, and a tree that invents
@@ -48,6 +50,32 @@ func TestCompletionNeedsAShellItKnows(t *testing.T) {
 		}
 		if stderr.Len() == 0 {
 			t.Errorf("%q said nothing about what it wanted", args)
+		}
+	}
+}
+
+// The flag table is hand-kept, so it is held to the declarations in the source: a name it offers that no
+// command declares is a suggestion the binary rejects, and a declared flag it never offers is a gap
+// nobody notices. Short flags are exempt — one letter is not worth completing.
+func TestTheCompletedFlagsExist(t *testing.T) {
+	t.Parallel()
+	declared, err := complete.DeclaredFlags(".", "../../internal/hardencmd")
+	if err != nil {
+		t.Fatalf("%v", err)
+	}
+	offered := map[string]bool{}
+	for path, words := range uvFlagWords {
+		for _, word := range strings.Fields(words) {
+			name := strings.TrimPrefix(word, "--")
+			offered[name] = true
+			if !declared[name] {
+				t.Errorf("%q offers %q, which no command declares", path, word)
+			}
+		}
+	}
+	for name := range declared {
+		if len(name) > 1 && !offered[name] {
+			t.Errorf("-%s is declared and no command completes it", name)
 		}
 	}
 }

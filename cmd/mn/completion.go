@@ -34,14 +34,65 @@ menu
 help
 `)
 
-// completionScript is what both shells are rendered from. Only the flags every command takes are here:
-// `--token-file` and `--socket` belong to the admin commands, and completing a flag the command in front of
-// you rejects is worse than completing none.
+// mnFlagWords is the flags each command path takes, as shell words. It is kept by hand because every
+// command declares its flags inside its own flag set; TestTheCompletedFlagsExist holds it to those
+// declarations by reading this package's source and the hardening package both binaries share, so a
+// name here that no command declares fails the suite. `--help` is not listed: the script adds it.
+var mnFlagWords = map[string]string{
+	"admin rotate":      "--config --socket --token --token-file --token-out",
+	"backup":            "--config --out",
+	"bans block":        "--config",
+	"bans list":         "--config --json",
+	"bans offenders":    "--config --json",
+	"bans unban":        "--config",
+	"bans unblock":      "--config",
+	"check now":         "--all --config --socket --token --token-file",
+	"epoch rotate":      "--config --socket --token --token-file",
+	"firewall confirm":  "--config",
+	"firewall off":      "--config --dry-run",
+	"firewall on":       "--config --default-deny --dry-run --ssh-from",
+	"firewall refresh":  "--config --dry-run --url",
+	"firewall restore":  "--config --dry-run",
+	"firewall rollback": "--config",
+	"firewall status":   "--config --json",
+	"guard run":         "--config --once",
+	"guard status":      "--config --json",
+	"home adopt":        "--config --from --socket --token --token-file --uv",
+	"home handoff":      "--config --force --socket --token --token-file --to --uv",
+	"init": "--acme-ca --acme-skip-tls-verify --admin --admin-token-out --api-prefix --config --data-dir" +
+		" --decoy-template --domain --email --fragment --happ-fragment --invite-uses --listen --locale --mode" +
+		" --no-fragmentation --record-fragment",
+	"invite create": "--config --expires-hours --note --socket --token --token-file --uses",
+	"invite list":   "--config --socket --token --token-file",
+	"invite policy": "--config --force --mode --socket --token --token-file",
+	"invite revoke": "--config --socket --token --token-file",
+	"menu":          "--config --socket --token --token-file",
+	"policy set":    "--config --socket --token --token-file",
+	"policy show":   "--config --socket --token --token-file",
+	"restore":       "--config --data-dir --force --from --master-key",
+	"serve":         "--config --http",
+	"status":        "--config --socket --token --token-file",
+	"sub rotate":    "--config --domain --socket --token --token-file",
+	"update":        "--apply --check --config --release-base",
+	"uv agentkey":   "--config --socket --token --token-file",
+	"uv approve":    "--config --socket --token --token-file",
+	"uv block":      "--config --reason --socket --token --token-file",
+	"uv check now":  "--config --socket --token --token-file",
+	"uv forget":     "--config --force --socket --token --token-file",
+	"uv list":       "--config --socket --token --token-file",
+	"uv reject":     "--config --socket --token --token-file",
+	"uv reissue":    "--config --socket --token --token-file",
+	"uv rm":         "--config --reason --socket --token --token-file",
+	"uv show":       "--config --socket --token --token-file",
+	"uv unblock":    "--config --reason --socket --token --token-file",
+}
+
+// completionScript is what both shells are rendered from.
 func completionScript() complete.Script {
 	return complete.Script{
-		Bin:    "termit-mn",
-		Tree:   mnCommands,
-		Common: []string{"--config", "--help"},
+		Bin:   "termit-mn",
+		Tree:  mnCommands,
+		Flags: mnFlagWords,
 	}
 }
 

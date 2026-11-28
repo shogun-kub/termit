@@ -8,6 +8,7 @@ package complete
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -23,9 +24,13 @@ type Script struct {
 	Bin string
 	// Tree is the command tree.
 	Tree Tree
-	// Common are the flags most commands take, offered on every path. A flag that only some commands
-	// take does not belong here: completing a flag a command rejects is worse than completing none.
-	Common []string
+	// Flags is what each command path takes, as shell words: `{"uv show": "--json --token-file"}`. A path
+	// that is absent offers no flags beyond --help, which every command that parses flags accepts.
+	//
+	// It is kept by hand because the flags are declared inside each command's own flag set. Both binaries
+	// hold it to their declarations with a test that reads the source, so a name that drifts out is a
+	// failing test rather than a suggestion the binary rejects.
+	Flags map[string]string
 }
 
 // node is one completion state: the words that select it, and what may follow them.
@@ -90,8 +95,22 @@ func (s Script) words() string {
 	return b.String()
 }
 
-// common is the shared flags as the shells want them: one space-separated string.
-func (s Script) common() string { return strings.Join(s.Common, " ") }
+// flags is the function both shells call to ask what flags a path takes. Sorted by path so the script
+// is byte-identical between two runs.
+func (s Script) flags() string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "_%s_flags() {\n    case \"$1\" in\n", s.ident())
+	paths := make([]string, 0, len(s.Flags))
+	for path := range s.Flags {
+		paths = append(paths, path)
+	}
+	slices.Sort(paths)
+	for _, path := range paths {
+		fmt.Fprintf(&b, "    \"%s\") echo \"%s\" ;;\n", path, s.Flags[path])
+	}
+	b.WriteString("    esac\n}\n")
+	return b.String()
+}
 
 // Bash renders the bash script. It is meant to be sourced from a shell start-up file, or dropped in
 // bash-completion's directory as the binary's name.
@@ -101,6 +120,7 @@ func (s Script) Bash() string {
 	fmt.Fprintf(&b, "# bash completion for %s; `%s completion bash` writes it, and sourcing it is all it needs.\n",
 		s.Bin, s.Bin)
 	b.WriteString(s.words())
+	b.WriteString(s.flags())
 	fmt.Fprintf(&b, `
 _%[1]s() {
     local cur prev path word i
@@ -120,11 +140,11 @@ _%[1]s() {
             *" $word "*) path=${path:+$path }$word ;;
         esac
     done
-    COMPREPLY=($(compgen -W "$(_%[1]s_words "$path") %[2]s" -- "$cur"))
+    COMPREPLY=($(compgen -W "$(_%[1]s_words "$path") $(_%[1]s_flags "$path") --help" -- "$cur"))
 }
 
-complete -F _%[1]s %[3]s
-`, id, s.common(), s.Bin)
+complete -F _%[1]s %[2]s
+`, id, s.Bin)
 	return b.String()
 }
 
@@ -136,6 +156,7 @@ func (s Script) Zsh() string {
 	fmt.Fprintf(&b, "#compdef %s\n# `%s completion zsh` writes it: put it on $fpath as _%s, or source it.\n",
 		s.Bin, s.Bin, s.Bin)
 	b.WriteString(s.words())
+	b.WriteString(s.flags())
 	fmt.Fprintf(&b, `
 _%[3]s() {
     local path word i
@@ -152,18 +173,19 @@ _%[3]s() {
             path=${path:+$path }$word
         fi
     done
-    local w
+    local w f
     w=$(_%[1]s_words "$path")
+    f=$(_%[1]s_flags "$path")
     local -a cands
-    cands=( ${=w} %[2]s )
+    cands=( ${=w} ${=f} --help )
     compadd -- "${cands[@]}"
 }
 
 if [ "${funcstack[1]}" = "_%[3]s" ]; then
     _%[3]s "$@"
 elif (( $+functions[compdef] )); then
-    compdef _%[3]s %[4]s
+    compdef _%[3]s %[3]s
 fi
-`, id, s.common(), s.Bin, s.Bin)
+`, id, s.Bin, s.Bin)
 	return b.String()
 }

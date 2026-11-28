@@ -2964,12 +2964,21 @@ subcommands and the few flags every command takes. A test in each binary holds t
 help prints, so a command added to one without the other fails the suite instead of quietly dropping out of
 completion; the scripts are generated from the tree rather than carrying a second copy of it.
 
-Flags a single command owns are **not** completed, and the reason is the same one §4.2 recorded. The
-obvious shortcut — run `<command> --help` and read the flag names back — was rejected: it turns printing a
-script into sixty command runs, and nothing in the tree guarantees that every one of them stops at `--help`
-before it acts. A completion script must not be able to apply a firewall table, and "every command parses
-its flags before it does anything" is an invariant no test holds. That shortcut is what a flag registry is
-for, and the registry is the remaining item, not a polish task on top of this one.
+**The flags followed on `dev`, 2026-11-28, from a hand-kept table rather than a registry.** Each binary
+carries one map from a command path to the flags that command takes, and the script renders it as a second
+`case` function. The shortcut — run `<command> --help` and read the flag names back — stayed rejected: it
+turns printing a script into sixty command runs, and nothing in the tree guarantees that every one of them
+stops at `--help` before it acts; a completion script must not be able to apply a firewall table. The
+registry is the other way round: extract each command's flag declarations into a function that can be called
+without the command, so the table generates itself. That is 137 declarations across 55 commands, and it buys
+nothing this feature needs beyond replacing a table a test already holds — so the table stays, and
+`TestTheCompletedFlagsExist` in each binary reads the source and fails when a name the completion offers is
+not declared anywhere, or when a declared flag longer than one letter is offered by nobody. `internal/hardencmd`
+is scanned with the binaries because `firewall`, `bans` and `guard` declare their flags there.
+
+What the test cannot see is a flag listed under the wrong command. That is a review, not a mechanism, and the
+cost of missing it is small: a wrong suggestion is refused by the command at once with "flag provided but not
+defined", which is the error the completion was supposed to save keystrokes on, not a wrong action.
 
 The open question is answered by the implementation: the scripts ship in the binaries, because the binaries
 are the only thing we control on both boxes.
