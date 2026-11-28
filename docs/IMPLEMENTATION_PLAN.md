@@ -2533,6 +2533,12 @@ A node below the floor is a node to upgrade, and the mesh keeps working meanwhil
 The next feature release. The order below is the order they will be attempted; each names the constraint
 that keeps it out and what it depends on.
 
+**What 0.8.0 actually carried, 2026-11-28.** Four of the six: §5.2.1 (a second management server in the
+mesh, with the ten lab drills green), §5.2.4 (the second vantage, including the `status` line and the
+metric), §5.2.5 (completion, with the per-command flag table) and §5.2.6 (the WebSocket rendering, off
+unless asked for). §5.2.2 and §5.2.3 stayed out for the reason each one states — both wait on a decision
+that is not mine to make — and they are what the next release starts with.
+
 #### 5.2.1 Several MNs in one mesh
 
 Today one MN is the only authority: it owns the SQLite registry, derives every pair credential from its

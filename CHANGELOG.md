@@ -30,9 +30,6 @@ pre-releases, and whoever installs the release skipped them.
   a delegation: only the home server writes state, and the credential is the mesh one replication already
   uses.
 
-
-### Added
-
 - **The management server measures where a node's traffic actually leaves from.** On every probe cycle it
   fetches Cloudflare's trace through the node's own tunnel and records the address the request arrived from
   and whether WARP carried it — the same evidence a client would produce, not the node's word. `termit-mn uv
@@ -89,9 +86,10 @@ pre-releases, and whoever installs the release skipped them.
   subscriptions within `pull_every`. The credential is an HMAC of the master key, derived rather than
   stored, and the two replication endpoints are read-only. `termit-mn status` shows each peer, how far
   behind it is, and whether this server holds the key. A replica refuses any write to a row another server
-  homes, and its scheduler no longer probes those rows. Not yet: a node syncing to a replica while its home
-  is down, `home handoff`, and the quorum gate on a credential epoch — see
-  [`docs/OPERATIONS.md`](docs/OPERATIONS.md) §3.4 and [`docs/MN-API.md`](docs/MN-API.md) §3.5.
+  homes, and its scheduler no longer probes those rows. The rest of the mesh — a node syncing to a replica
+  while its home is away, `home handoff`, adoption and the quorum gate on a credential epoch — is in the
+  entries below; [`docs/OPERATIONS.md`](docs/OPERATIONS.md) §3.4 is the runbook and
+  [`docs/MN-API.md`](docs/MN-API.md) §3.5 is the wire.
 
 - **The menu reaches two commands it could not before.** `termit-mn` gains "check for an update"
   (`update --check`): asking whether a newer release exists no longer means agreeing to install it.
@@ -139,6 +137,15 @@ pre-releases, and whoever installs the release skipped them.
   waits for every configured management server (the quorum gate `IMPLEMENTATION_PLAN.md` §5.2.1 asks for).
 
 ### Fixed
+
+- **A failed check reaches `uv show` with its class and its latency.** The check row had no wire tags, so the
+  admin socket sent Go field names while the CLI decoded snake_case: every failed check printed `failed ()`
+  and no check printed how long it took. The row carries the shape the CLI reads, and a test pins it.
+
+- **The registry stores what a node announced, not what it would get by default.** A node that reported no
+  renderings was recorded as serving `xhttp`, the kind's effective default, so the server's copy of "what
+  this node serves" disagreed with the node's own report. The stored set is now the announced one, and a
+  test holds it.
 
 - **The MASQUE sidecar rebuilds a lost tunnel by itself.** `termit-usque.service` now runs
   `usque socks … --always-reconnect`. A tunnel lost while nothing was flowing used to wait for the next
