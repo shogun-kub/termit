@@ -34,12 +34,14 @@ menu
 help
 `)
 
-// completionScript is what both shells are rendered from.
+// completionScript is what both shells are rendered from. Only the flags every command takes are here:
+// `--token-file` and `--socket` belong to the admin commands, and completing a flag the command in front of
+// you rejects is worse than completing none.
 func completionScript() complete.Script {
 	return complete.Script{
 		Bin:    "termit-mn",
 		Tree:   mnCommands,
-		Common: []string{"--config", "--help", "--socket", "--token-file"},
+		Common: []string{"--config", "--help"},
 	}
 }
 

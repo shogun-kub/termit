@@ -37,12 +37,14 @@ menu
 help
 `)
 
-// completionScript is what both shells are rendered from.
+// completionScript is what both shells are rendered from. Only the flags every command takes are here:
+// `--verbose` is on most of them, and completing a flag the command in front of you rejects is worse than
+// completing none.
 func completionScript() complete.Script {
 	return complete.Script{
 		Bin:    "termit-uv",
 		Tree:   uvCommands,
-		Common: []string{"--config", "--help", "--verbose"},
+		Common: []string{"--config", "--help"},
 	}
 }
 
