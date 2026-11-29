@@ -21,6 +21,11 @@ func (h *Handler) subscription(w http.ResponseWriter, r *http.Request) {
 	token := strings.TrimSpace(r.PathValue("token"))
 	jsonFormat := strings.HasSuffix(r.URL.Path, "/json")
 
+	if !h.subsrc.allow(sourceIP(r)) {
+		writeProblem(w, http.StatusTooManyRequests, proto.NewProblem(http.StatusTooManyRequests,
+			proto.CodeRateLimited, "Too Many Requests", "too many subscription requests; wait and retry"))
+		return
+	}
 	if token == "" || !h.subs.allow(token) {
 		writeProblem(w, http.StatusTooManyRequests, proto.NewProblem(http.StatusTooManyRequests,
 			proto.CodeRateLimited, "Too Many Requests", "too many subscription requests; wait and retry"))

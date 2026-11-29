@@ -734,3 +734,7 @@ func validateDomain(domain string) error {
 func (c *Config) FirewallPath() string  { return path.Join(c.DataDir, "firewall.json") }
 func (c *Config) BansPath() string      { return path.Join(c.DataDir, "bans.json") }
 func (c *Config) BlocklistPath() string { return path.Join(c.DataDir, "blocklist.txt") }
+
+// FailuresPath is where the server writes every refused request for the ban engine. It is the server's
+// answer to a node's nginx access log, and it lives beside the other security files.
+func (c *Config) FailuresPath() string { return path.Join(c.DataDir, "failures.log") }

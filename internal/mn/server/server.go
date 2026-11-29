@@ -80,14 +80,24 @@ type Options struct {
 	// Decoy is the masking site served at / and for every path the API does not claim. Nil means none:
 	// a test, or an operator who turned it off, gets the bare 404.
 	Decoy *decoy.Site
+	// FailureLog is where refused requests are written for the ban engine; empty turns the input off.
+	// A node's guard reads nginx's access log, and the server has no nginx in front of it, so it writes
+	// the same shape itself.
+	FailureLog string
+	// FailureLines and FailureWindow bound the lines one source may add inside the window. The guard
+	// bans long before the budget is spent, and a flood cannot grow the file without bound.
+	FailureLines  int
+	FailureWindow time.Duration
 }
 
 // Handler is the router plus its state.
 type Handler struct {
-	opts    Options
-	limiter *limiter
-	subs    *limiter
-	mux     *http.ServeMux
+	opts     Options
+	limiter  *limiter
+	subs     *limiter
+	subsrc   *limiter
+	failures *failureLog
+	mux      *http.ServeMux
 }
 
 // Subscription limits are looser than enrollment's and counted separately. An enrollment limit
@@ -98,6 +108,10 @@ type Handler struct {
 const (
 	subscriptionAttempts = 60
 	subscriptionWindow   = 15 * time.Minute
+	// subscriptionSourceAttempts is the per-address budget: one household fetching several subscriptions
+	// is normal, so it is looser than the per-token one. It is also the only budget a guesser cannot
+	// dodge, because every guessed token is a new key and the per-token counter starts over.
+	subscriptionSourceAttempts = 2 * subscriptionAttempts
 )
 
 // New builds the router.
@@ -120,8 +134,18 @@ func New(opts Options) (*Handler, error) {
 	if opts.Window == 0 {
 		opts.Window = 15 * time.Minute
 	}
+	if opts.FailureLog != "" {
+		if opts.FailureLines <= 0 {
+			opts.FailureLines = defaultFailureLines
+		}
+		if opts.FailureWindow <= 0 {
+			opts.FailureWindow = defaultFailureWindow
+		}
+	}
 	h := &Handler{opts: opts, limiter: newLimiter(opts.Attempts, opts.Window, opts.Now),
-		subs: newLimiter(subscriptionAttempts, subscriptionWindow, opts.Now)}
+		subs:   newLimiter(subscriptionAttempts, subscriptionWindow, opts.Now),
+		subsrc: newLimiter(subscriptionSourceAttempts, subscriptionWindow, opts.Now)}
+	h.failures = newFailureLog(opts.FailureLog, opts.FailureLines, opts.FailureWindow, opts.Now)
 	if h.opts.APIPrefix == "" {
 		h.opts.APIPrefix = config.DefaultAPIPrefix
 	}
@@ -161,8 +185,17 @@ func New(opts Options) (*Handler, error) {
 	return h, nil
 }
 
-// ServeHTTP makes Handler an http.Handler.
-func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) { h.mux.ServeHTTP(w, r) }
+// ServeHTTP makes Handler an http.Handler. Every answer passes the refusal recorder, which is what gives
+// the ban engine on this host the same input a node's guard gets from nginx.
+func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if h.failures == nil {
+		h.mux.ServeHTTP(w, r)
+		return
+	}
+	recorder := &statusRecorder{ResponseWriter: w}
+	h.mux.ServeHTTP(recorder, r)
+	h.failures.record(r, recorder.status)
+}
 
 func (h *Handler) health(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)

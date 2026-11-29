@@ -1537,8 +1537,9 @@ table applied, a refresh writes the file and leaves the kernel alone.
 ### 13.6 The management server
 
 The server can carry the same table, with its own name and ports. The commands are the same with a
-different binary, minus the two things a server does not have: no access log to count 4xx answers (its
-admin API is rate-limited instead) and no proxy core to sniff.
+different binary. The server is its own web server, so it writes what nginx writes on a node: every 4xx
+answer becomes one line in `/var/lib/termit/mn/failures.log`, and the guard counts that file with the same
+ladder it applies to a node's log. What it does not have is a proxy core to sniff.
 
 ```bash
 termit-mn firewall status|on|off|confirm|rollback|refresh|restore

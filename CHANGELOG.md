@@ -7,6 +7,16 @@ pre-releases, and whoever installs the release skipped them.
 
 ### Added
 
+- **The management server bans what hammers its URLs.** A node's guard reads nginx's access log; the
+  server is its own web server, so it now writes every 4xx answer to
+  `/var/lib/termit/mn/failures.log` in the same shape, and `termit-mn guard` counts that file with the same
+  ladder: ten refusals from one source inside five minutes earn a five-minute ban in `inet termit_mn`, and
+  a repeat doubles it up to an hour. A wrong subscription token, a mistyped path and a scanned port now get
+  the same answer, and the ban lives in nftables, so the source stops reaching the TLS listener at all. A
+  per-source budget stops a flood from becoming a flood on disk, and a subscription token never reaches the
+  log. The budget on `/sub` that was counted per token gained a per-address one too: a guesser changes the
+  token with every request, and the old counter never fired.
+
 - **Both binaries complete their own command lines.** `termit-uv completion bash|zsh` and
   `termit-mn completion bash|zsh` write a script with the commands, their subcommands and the flags each
   one takes; source it from a shell start-up file, or drop it where that shell looks for completions. The
