@@ -178,7 +178,7 @@ go test -tags=lab ./test/lab -v -timeout 30m
 эксплуатации. Ограничения за каждым пунктом — в
 [`docs/IMPLEMENTATION_PLAN.md`](docs/IMPLEMENTATION_PLAN.md) §5.
 
-**Дальше — 0.8.1**
+**Следующий выпуск**
 
 Два пункта понятны, спроектированы и ждут решения, а не кода:
 

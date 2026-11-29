@@ -180,7 +180,7 @@ No dates: the order is the order it will be attempted, and a release takes an it
 one is proved on production. The constraints behind each are in
 [`docs/IMPLEMENTATION_PLAN.md`](docs/IMPLEMENTATION_PLAN.md) §5.
 
-**Next — 0.8.1**
+**Next release**
 
 Two items that are understood, designed and waiting on a decision rather than on code:
 
