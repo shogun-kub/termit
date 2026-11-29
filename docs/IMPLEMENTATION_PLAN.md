@@ -3093,7 +3093,7 @@ and `NodeTransports(hysteria, renderings...)` fills it in. `TransportVersion` wa
 the field is in the answer, which is the side the protocol says may grow freely, so an older server
 ignores it and an older node keeps meaning what it always meant. What remains is the rest of a parameter
 set nobody has asked for yet — the XHTTP mode, ALPN and mux are still constants, and each of them waits
-for a consumer the way this field did.
+for a consumer the way this field did. The mode has its own entry (§5.3.4).
 
 #### 5.3.3 The family on the MASQUE transport
 
@@ -3111,6 +3111,31 @@ endpoint per family but no egress-family switch — the sidecar cannot be told, 
 either, because it hands each connection to a SOCKS5 proxy as a name or an address and never sees the family
 that proxy picks. Un-parks when `usque` grows the flag, or when the core can express the rule without asking
 it (§3.8.2).
+
+#### 5.3.4 The other XHTTP modes
+
+The mode is the literal `packet-up` in one constant (`internal/proto/profile.go`), and that value is
+enforced wherever the mode appears: the URI builder writes it, `ParseVLESSUrl` refuses any other mode by
+name, the core's inbound carries it (`xhttpSettings.mode`), the prober dials with it, and the sync answer
+sends it to nodes. Five places for one string is why it is a constant, and why a mode per node is the
+envelope of §5.3.2, not a flag.
+
+`auto` and `stream-one` are HTTP/2-shaped and fail behind nginx's HTTP/1.1 upstream (S3, measured again
+against the real vhost in November 2026); `auto` also leaves the client's shape to whichever HTTP version
+the connection negotiates. `stream-up` is the one worth a second look: the upload leaves as one long-lived
+streamed body instead of many POSTs, so a filter that dislikes the request shape, or a path where
+per-request cost dominates, could prefer it. The vhost already sets `proxy_request_buffering off`, so the
+hop is not obviously the blocker; whether a stream-up upload survives it has not been measured. The tuning
+that goes with a mode (`scMaxEachPostBytes`, `scMinPostsIntervalMs`) rides in the link's `extra`, which the
+node never reads, so it would change with the mode and not with the inbound.
+
+Offering another mode therefore starts at the parser, which refuses a mode it does not know, then the
+constant, the generator, the probe and the client matrix: a stock app that does not implement the mode gets
+a link it cannot use, and the subscription has no per-client way to avoid that (§5.2.6 renders one link per
+transport).
+
+Un-parks when a measurement on a real path shows `packet-up` losing — a blocked request shape, or a
+per-request cost that dominates — or when a client the owner needs implements only another mode.
 
 ## 6. Explicitly deferred (post-v1)
 
