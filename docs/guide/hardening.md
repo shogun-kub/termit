@@ -172,9 +172,9 @@ command. The units travel beside `termit-mn` in the release, and `docs/OPERATION
 install lines.
 
 A node the operator disabled is the exception: its link is a real token, so the client still gets its 404
-and the ban engine never counts it. A rotated or mistyped link is indistinguishable from a guess — the
-registry keeps only the current digest — so a client left polling one is banned like a guesser: the ban is
-short, and a fresh link is the fix.
+and the ban engine never counts it. Rotation is the opposite by design: it exists to cut off whoever
+still holds the old link, so a client left polling a rotated or mistyped link is banned like a guesser,
+the ban is short, and a fresh link is the fix.
 
 ## What it does not do
 

@@ -16,7 +16,9 @@ pre-releases, and whoever installs the release skipped them.
   per-source budget stops a flood from becoming a flood on disk, and a subscription token never reaches the
   log. The budget on `/sub` that was counted per token gained a per-address one too: a guesser changes the
   token with every request, and the old counter never fired. A node the operator disabled is the one
-  exception: its link is a real token, so the client still gets 404, and that refusal is never counted.
+  exception: its link is a real token, so the client still gets 404, and that refusal is never counted. A
+  rotated link is the opposite by design: rotation is what cuts off whoever still holds the old one, so its
+  404 is counted like any guess.
 
 - **Both binaries complete their own command lines.** `termit-uv completion bash|zsh` and
   `termit-mn completion bash|zsh` write a script with the commands, their subcommands and the flags each

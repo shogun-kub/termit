@@ -3086,10 +3086,11 @@ token, also gained a per-address one: a guesser changes the token with every req
 never fired.
 
 The price is that a client left polling a rotated or mistyped link is banned like a guesser — five minutes,
-doubled if it persists — because the registry keeps only the current digest and an old one is
-indistinguishable from a guess. A node the operator disabled is exempt: its token is real, the 404 is
-marked benign at the source, and the client is left alone. That is the trade a node already makes with a
-wrong `proxy path`, the ban is bounded, and a fresh link is the fix.
+doubled if it persists. That is what rotation is for: it cuts off whoever still holds the old link, so a
+retired digest is never kept and the old link cannot be told from a guess by construction. A node the
+operator disabled is the exception, because the operator disabled the node and not its users: the token is
+real, the 404 is marked benign at the source, and the client is left alone. That is the trade a node
+already makes with a wrong `proxy path`, the ban is bounded, and a fresh link is the fix.
 
 ### 5.3 Parked
 
