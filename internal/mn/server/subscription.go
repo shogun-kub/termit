@@ -47,8 +47,11 @@ func (h *Handler) subscription(w http.ResponseWriter, r *http.Request) {
 
 	// A subscription is a member's list. A pending node has not been admitted and a removed one is out
 	// for good (DESCRIPTION §7.1), so both get the answer an unknown token gets: the response says
-	// nothing about which of the two it was.
+	// nothing about which of the two it was. The token is real, though, so the refusal is marked benign:
+	// the ban engine counts guesses, not a client that is still polling the link of a node the operator
+	// disabled.
 	if owner.State != store.StateActive && owner.State != store.StateUnavailable && owner.State != store.StateBlocked {
+		markBenign(w)
 		writeProblem(w, http.StatusNotFound, proto.NewProblem(http.StatusNotFound,
 			"subscription_not_found", "Not Found", "no subscription for this token"))
 		return

@@ -194,7 +194,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	recorder := &statusRecorder{ResponseWriter: w}
 	h.mux.ServeHTTP(recorder, r)
-	h.failures.record(r, recorder.status)
+	h.failures.record(r, recorder)
 }
 
 func (h *Handler) health(w http.ResponseWriter, r *http.Request) {

@@ -171,8 +171,10 @@ on` refuses until the rollback timer is installed: an apply with no way back is 
 command. The units travel beside `termit-mn` in the release, and `docs/OPERATIONS.md` §13.6 has the
 install lines.
 
-A subscription link that was rotated or mistyped answers 404, so a client left polling an old one is
-banned like a guesser: the ban is short, and a fresh link is the fix.
+A node the operator disabled is the exception: its link is a real token, so the client still gets its 404
+and the ban engine never counts it. A rotated or mistyped link is indistinguishable from a guess — the
+registry keeps only the current digest — so a client left polling one is banned like a guesser: the ban is
+short, and a fresh link is the fix.
 
 ## What it does not do
 

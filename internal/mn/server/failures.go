@@ -41,12 +41,21 @@ func newFailureLog(path string, lines int, window time.Duration, now func() time
 	return &failureLog{path: path, budget: newLimiter(lines, window, now), now: now}
 }
 
+// markBenign marks the refusal this request is about to produce as not a guess, so the ban engine never
+// counts it. A node the operator disabled still holds a real token: its client gets the same 404 an
+// unknown token gets, and banning it would be punishing the participant for the operator's decision.
+func markBenign(w http.ResponseWriter) {
+	if recorder, ok := w.(*statusRecorder); ok {
+		recorder.benign = true
+	}
+}
+
 // record writes one line for a refused request and nothing for an answered one. Loopback is skipped:
 // the health check and the operator's own curl are not an attack, and the guard refuses to ban a
 // private address anyway. A write that fails delays a ban and is not worth an error the request path
 // would have to carry.
-func (f *failureLog) record(r *http.Request, status int) {
-	if f == nil || status < 400 || status > 499 || isLoopback(r.RemoteAddr) {
+func (f *failureLog) record(r *http.Request, recorder *statusRecorder) {
+	if f == nil || recorder.benign || recorder.status < 400 || recorder.status > 499 || isLoopback(r.RemoteAddr) {
 		return
 	}
 	ip := sourceIP(r)
@@ -54,7 +63,7 @@ func (f *failureLog) record(r *http.Request, status int) {
 		return
 	}
 	line := fmt.Sprintf(failureLine, ip, f.now().Format("02/Jan/2006:15:04:05 -0700"),
-		quotedRequest(r), status)
+		quotedRequest(r), recorder.status)
 	file, err := os.OpenFile(f.path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o640) // #nosec G304 -- a path from the configuration.
 	if err != nil {
 		return
@@ -92,6 +101,9 @@ func quotedRequest(r *http.Request) string {
 type statusRecorder struct {
 	http.ResponseWriter
 	status int
+	// benign marks a refusal the handler already explained: a disabled node's link is a 404 the client
+	// should see, and a line the guard should not.
+	benign bool
 }
 
 func (r *statusRecorder) WriteHeader(status int) {

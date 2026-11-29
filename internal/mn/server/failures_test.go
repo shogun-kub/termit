@@ -1,6 +1,7 @@
 package server_test
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -10,7 +11,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/shogun-kub/termit/internal/mn/secret"
 	"github.com/shogun-kub/termit/internal/mn/server"
+	"github.com/shogun-kub/termit/internal/mn/store"
 )
 
 // failureLine is what internal/guard parses out of a line: the source is the first field, and the status
@@ -56,6 +59,44 @@ func TestAStaleLogIsTruncatedAtStart(t *testing.T) {
 	lines := readLines(t, path)
 	if len(lines) != 1 || !failureLine.MatchString(lines[0]) {
 		t.Fatalf("after the truncation the file holds %d bytes of %q, want one line", len(lines), lines)
+	}
+}
+
+// TestADisabledNodesLinkIsNotFoundButNotCounted pins the trade the operator asked for: a node that was
+// disabled keeps a real token, so its client still polls and still gets 404 — and the ban engine must not
+// read that as a guess. An unknown token keeps counting.
+func TestADisabledNodesLinkIsNotFoundButNotCounted(t *testing.T) {
+	t.Parallel()
+	path := t.TempDir() + "/failures.log"
+	fx := newFixtureWith(t, okProber{}, func(opts *server.Options) {
+		opts.FailureLog, opts.FailureLines, opts.FailureWindow = path, 10, time.Minute
+	})
+
+	const token = "real-token-of-a-disabled-node"
+	sealed, err := secret.Seal(masterKey, token)
+	if err != nil {
+		t.Fatalf("Seal: %v", err)
+	}
+	ctx := context.Background()
+	if err := fx.store.SetSubTokenHash(ctx, fx.nodeID, secret.Digest(token), sealed); err != nil {
+		t.Fatalf("SetSubTokenHash: %v", err)
+	}
+	if _, err := fx.store.SetUVState(ctx, fx.nodeID, store.StateRemoved, "test", "test", testNow); err != nil {
+		t.Fatalf("SetUVState: %v", err)
+	}
+
+	if got := refusal(t, fx.handler, http.MethodGet, "/sub/"+token, "203.0.113.7"); got != http.StatusNotFound {
+		t.Fatalf("a disabled node's link = %d, want 404", got)
+	}
+	if lines := readLines(t, path); len(lines) != 0 {
+		t.Fatalf("the disabled node's refusal was counted: %q", lines)
+	}
+
+	if got := refusal(t, fx.handler, http.MethodGet, "/sub/not-a-real-token", "203.0.113.7"); got != http.StatusNotFound {
+		t.Fatalf("an unknown token = %d, want 404", got)
+	}
+	if lines := readLines(t, path); len(lines) != 1 {
+		t.Fatalf("an unknown token was not counted: %q", lines)
 	}
 }
 
