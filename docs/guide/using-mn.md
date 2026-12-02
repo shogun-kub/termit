@@ -46,8 +46,8 @@ the command ends by saying so: the running server keeps the old rule until `syst
 `termit-mn invite policy` without `--mode` prints the rule in force.
 
 Upgrading the server itself is `termit-mn update`: without a flag it asks GitHub for the newest published
-release and says whether this build is behind. `--apply` downloads it, checks the digest against the
-release's `SHA256SUMS`, keeps the previous binary as `termit-mn.prev`, restarts the unit and puts the old
+release and says whether this build is behind. `--apply` downloads the release archive, checks it against
+the release's `SHA256SUMS`, takes the binary out of it, keeps the previous binary as `termit-mn.prev`, restarts the unit and puts the old
 binary back if that restart fails. It is deliberately absent from `status` — the server answers questions
 about the mesh, and a check that reached GitHub on every status call would be its only network dependency
 besides its own nodes. `--release-base` points it at a mirror.

@@ -90,8 +90,9 @@ it, and the installers themselves fetch with either.
 
 The wizard asks for the node's name, the server's address — including the API prefix that `init` printed —
 and the invite code. Then `termit-uv status` prints the subscription URL to paste into a client, and
-`termit-mn status` shows the mesh. The installer verifies the release against its `SHA256SUMS` and refuses
-anything it cannot verify.
+`termit-mn status` shows the mesh. A release is one archive per architecture; the installer verifies it
+against `SHA256SUMS` and refuses anything it cannot verify, and an unpacked archive installs offline with
+`./uv.sh` or `./mn.sh` from the directory it made.
 
 ## What it is, and what it is not
 

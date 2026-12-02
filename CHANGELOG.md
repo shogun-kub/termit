@@ -131,6 +131,14 @@ pre-releases, and whoever installs the release skipped them.
 
 ### Changed
 
+- **A release is one archive per architecture.** `termit_<version>_linux_<arch>.tar.gz` holds both
+  binaries, the two bootstrap scripts, the server's units and a `SHA256SUMS` that covers them. The release
+  page carries the two archives, the two scripts and one `SHA256SUMS` instead of fourteen loose files.
+  `uv.sh` and `mn.sh` download the archive, check it against the release's `SHA256SUMS` and unpack it;
+  an unpacked archive installs offline from the directory it made (`./uv.sh --version v…`).
+  `termit-uv upgrade` and `termit-mn update --apply` take the binary out of the same archive, so a binary
+  is published in one place and one digest covers it.
+
 - **The menu says what the documents say.** The node menu's membership group is «Прокси-сеть» instead
   of «Меш», and the ban menu says «бан» where the node state says «блокировка»: one word used to mean
   both the engine's bans and a blocked node.

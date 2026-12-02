@@ -1,6 +1,9 @@
 package main
 
 import (
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
 	"context"
 	"fmt"
 	"net/http"
@@ -16,7 +19,8 @@ import (
 // updateServer answers the release API and one release directory, so an update test never reaches GitHub.
 func updateServer(t *testing.T, tag, body string) *httptest.Server {
 	t.Helper()
-	asset := release.Asset("termit-mn", tag, "amd64")
+	archive := release.Archive(tag, "amd64")
+	packed := archiveBody(t, map[string]string{release.Asset("termit-mn", tag, "amd64"): body})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.URL.Path == "/latest":
@@ -24,15 +28,39 @@ func updateServer(t *testing.T, tag, body string) *httptest.Server {
 		case strings.HasPrefix(r.URL.Path, "/releases/tag/"):
 			fmt.Fprint(w, "the release page")
 		case r.URL.Path == "/"+tag+"/SHA256SUMS":
-			fmt.Fprintf(w, "%s  %s\n", release.Digest([]byte(body)), asset)
-		case r.URL.Path == "/"+tag+"/"+asset:
-			fmt.Fprint(w, body)
+			fmt.Fprintf(w, "%s  %s\n", release.Digest(packed), archive)
+		case r.URL.Path == "/"+tag+"/"+archive:
+			_, _ = w.Write(packed)
 		default:
 			http.NotFound(w, r)
 		}
 	}))
 	t.Cleanup(server.Close)
 	return server
+}
+
+// archiveBody packs members into the gzip-compressed tar a release publishes.
+func archiveBody(t *testing.T, members map[string]string) []byte {
+	t.Helper()
+	var buffer bytes.Buffer
+	compressed := gzip.NewWriter(&buffer)
+	archive := tar.NewWriter(compressed)
+	for name, body := range members {
+		header := &tar.Header{Name: name, Mode: 0o755, Size: int64(len(body)), Typeflag: tar.TypeReg}
+		if err := archive.WriteHeader(header); err != nil {
+			t.Fatalf("write the header of %s: %v", name, err)
+		}
+		if _, err := archive.Write([]byte(body)); err != nil {
+			t.Fatalf("write %s: %v", name, err)
+		}
+	}
+	if err := archive.Close(); err != nil {
+		t.Fatalf("close the archive: %v", err)
+	}
+	if err := compressed.Close(); err != nil {
+		t.Fatalf("close the compressor: %v", err)
+	}
+	return buffer.Bytes()
 }
 
 // updaterFor points the command at a test server, a temporary binary, a backup beside it and a restart it
