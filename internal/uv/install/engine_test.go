@@ -425,3 +425,31 @@ func (s *sandbox) nft(cmd Cmd) (Result, error) {
 	}
 	return okResult("")
 }
+
+// TestTheTransportConfigFollowsTheCertificate pins the order a clean install paid for: the transport
+// config names tls.cert, and the transport reads its whole file before it listens, so the trial start
+// fails with "tls.cert: stat ...: no such file or directory" while the certificate is still missing.
+// The step has to run after the one that issues it, not only when the operator re-runs init.
+func TestTheTransportConfigFollowsTheCertificate(t *testing.T) {
+	t.Parallel()
+	cfg := testConfig(t)
+	cfg.Hysteria = &config.Hysteria{}
+	installer := newTestInstaller(t, cfg, newSandbox())
+
+	index := map[string]int{}
+	for i, step := range installer.Steps() {
+		index[step.Name()] = i
+	}
+	certificate, ok := index["certificate"]
+	if !ok {
+		t.Fatalf("no certificate step: %v", index)
+	}
+	transport, ok := index["hysteria-config"]
+	if !ok {
+		t.Fatalf("no transport config step with the transport enabled: %v", index)
+	}
+	if transport < certificate {
+		t.Fatalf("the transport config runs at %d, the certificate at %d: a fresh install fails on the "+
+			"transport's missing certificate", transport, certificate)
+	}
+}

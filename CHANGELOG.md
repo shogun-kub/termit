@@ -151,6 +151,12 @@ pre-releases, and whoever installs the release skipped them.
 
 ### Fixed
 
+- **A clean install with the QUIC transport no longer fails on its own certificate.** The transport's
+  config names `tls.cert`, and Hysteria2 reads the whole file before it listens, so the trial start that
+  validates it ran against a `fullchain.pem` the same install had not issued yet:
+  `invalid config: tls.cert: stat /var/lib/termit/uv/certs/fullchain.pem: no such file or directory`, and
+  the first `init` on a fresh node stopped there. The step now runs after the certificate step.
+
 - **A failed check reaches `uv show` with its class and its latency.** The check row had no wire tags, so the
   admin socket sent Go field names while the CLI decoded snake_case: every failed check printed `failed ()`
   and no check printed how long it took. The row carries the shape the CLI reads, and a test pins it.

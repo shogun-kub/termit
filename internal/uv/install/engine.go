@@ -164,9 +164,6 @@ func New(opts Options) (*Installer, error) {
 		&decoyStep{env},
 		&xrayConfigStep{env},
 	)
-	if cfg.Hysteria != nil {
-		steps = append(steps, &hysteriaConfigStep{env})
-	}
 	if cfg.Warp.UsesUsque() {
 		steps = append(steps, &usqueRegisterStep{env})
 	}
@@ -184,6 +181,14 @@ func New(opts Options) (*Installer, error) {
 	}
 	steps = append(steps,
 		&certificateStep{env},
+	)
+	// After the certificate, not before it: the transport config names tls.cert, and a trial start
+	// against a file that does not exist yet fails with "tls.cert: stat ...: no such file or directory".
+	// That made a clean install with the transport enabled fail before it had issued anything.
+	if cfg.Hysteria != nil {
+		steps = append(steps, &hysteriaConfigStep{env})
+	}
+	steps = append(steps,
 		&startStep{env},
 		&warpProbeStep{env},
 	)
