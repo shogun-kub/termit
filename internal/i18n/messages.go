@@ -322,7 +322,7 @@ var messagesUVRU = map[Key]string{
 	MenuUpgradeHint:    "взять релиз, который называет сервер; предыдущий бинарник остаётся рядом",
 	MenuUpgradeNoOffer: "Обновлять нечего: сервер ещё не назвал свой релиз или назвал не релиз (запустите синхронизацию).",
 	MenuUpgradeSame:    "Узел уже на %s, как и сервер.",
-	PromptUpgrade:      "Поставить %s и дать новому бинарнику сойтись?",
+	PromptUpgrade:      "Поставить %s и перезапустить службы на новом бинарнике?",
 	MenuMigrateLabel:   "Переехать на другой домен",
 	MenuAgentKeyLabel:  "Вписать новый агентский ключ",
 	MenuAgentKeyHint:   "после передачи узла другому ведущему серверу; старый ключ сразу перестанет работать",
@@ -359,7 +359,7 @@ var messagesUVRU = map[Key]string{
 	SubWarpTransportProxyHint:      "SOCKS5 от warp-cli: только TCP, нужен /dev/net/tun",
 	SubWarpTransportUsqueLabel:     "Usque",
 	SubWarpTransportUsqueHint:      "сайдкар MASQUE: TCP и UDP, без /dev/net/tun",
-	PromptWarpTransport:            "Переключить туннель на %s? Узел сойдётся заново, службы перезапустятся",
+	PromptWarpTransport:            "Переключить туннель на %s? Узел применит новую конфигурацию, службы перезапустятся",
 
 	SubFirewallStatusLabel:  "Состояние",
 	SubFirewallStatusHint:   "что применено, что подтверждено и где конфигурация расходится",
