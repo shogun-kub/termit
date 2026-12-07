@@ -3,7 +3,7 @@ What each release changed, written for the people who run Termit. Newest first;
 carries every section back to the last release: the versions in between were handed out only as
 pre-releases, and whoever installs the release skipped them.
 
-## 0.8.0 — 2026-11-28
+## 0.8.0 — 2026-12-07
 
 ### Added
 

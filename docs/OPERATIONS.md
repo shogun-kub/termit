@@ -1305,30 +1305,28 @@ go run ./deploy/release --version vX.Y.Z --out dist
 changelog heading at once.
 
 It cross-compiles both binaries for `linux/amd64` and `linux/arm64` with `CGO_ENABLED=0 -trimpath`, stamps
-`internal/version` (version, commit, date), copies the bootstrap script and the server's units from the
-repository, and writes `SHA256SUMS`:
+`internal/version` (version, commit, date), packs one archive per architecture and writes `SHA256SUMS`:
 
 | File | What it is |
 |---|---|
-| `termit-uv_<version>_linux_<arch>` | the node binary; this is what `uv.sh` downloads |
-| `termit-mn_<version>_linux_<arch>` | the management server binary |
-| `uv.sh` | the bootstrap installer (§4) |
-| `termit-mn.service` | the unit from `deploy/systemd/`, so a server install needs no clone |
-| `termit-mn-firewall.service`, `termit-mn-firewall-rollback.service`, `.timer` | the server's boot unit and the rollback pair (§13.6) |
-| `termit-mn-guard.service`, `termit-mn-blocklist.service`, `.timer` | the server's ban engine and blocklist (§13.6) |
-| `SHA256SUMS` | covers every file above, in `sha256sum -c` format |
+| `termit_<version>_linux_<arch>.tar.gz` | both binaries for that architecture, `uv.sh`, `mn.sh`, the server's units and a `SHA256SUMS` that covers them |
+| `uv.sh`, `mn.sh` | the bootstrap installers (§4), beside the archives under their unversioned names, because `releases/latest/download/uv.sh` cannot name a versioned archive |
+| `SHA256SUMS` | covers the two archives and the two scripts, in `sha256sum -c` format |
 
-The names are a contract with `uv.sh`, which fetches `<base>/<version>/<asset>` and `<base>/<version>/SHA256SUMS`;
-a renamed asset is a broken installation, so the tool refuses a version that is not a `vX.Y.Z` tag rather
-than sanitising it. Verify a directory the way an operator would:
+The names are a contract with `uv.sh` and `mn.sh`, which fetch
+`<base>/<version>/termit_<version>_linux_<arch>.tar.gz`, verify it against `<base>/<version>/SHA256SUMS`
+and unpack it; a renamed archive is a broken installation, so the tool refuses a version that is not a
+`vX.Y.Z` tag rather than sanitising it. The archive carries its own `SHA256SUMS` and the files are packed
+with the modes they need, so an unpacked tree can be checked with `sha256sum -c` before anything is
+installed. Verify a directory the way an operator would:
 
 ```bash
 cd dist/<version> && sha256sum -c SHA256SUMS
 ```
 
-There are deliberately no tarballs: one artifact per platform, verified by digest, is what the installer
-consumes, and a tarball adds an unpacking step that protects nothing. The build is reproducible given the
-same toolchain, commit and `--date`:
+The archive is gzip-compressed on purpose: zstd would be smaller, but a minimal Debian image has no `zstd`
+binary, and an installer that needs a package before it can install is a worse trade than a few megabytes.
+The build is reproducible given the same toolchain, commit and `--date`:
 
 ```bash
 go run ./deploy/release --version vX.Y.Z --out /tmp/a --commit "$(git rev-parse --short HEAD)" --date 2026-11-10T00:00:00Z
