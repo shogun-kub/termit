@@ -116,14 +116,14 @@ func TestMenuEntriesRunTheCommandsTheyName(t *testing.T) {
 	// end, so a mismatch here is a menu that cannot work.
 	app, _ := menuApp(t, "", false)
 	want := map[string]string{
-		"status":          "status",
-		"doctor":          "doctor",
-		"sync now":        "sync",
-		"check drift":     "sync --check",
-		"print vless URI": "uri",
-		"lift a block":    "unblock",
-		"guard":           "guard status",
-		"help":            "help",
+		"Status":          "status",
+		"Doctor":          "doctor",
+		"Sync now":        "sync",
+		"Check drift":     "sync --check",
+		"Print vless URI": "uri",
+		"Lift a block":    "unblock",
+		"Guard":           "guard status",
+		"Help":            "help",
 	}
 	seen := map[string]bool{}
 	var walk func(entries []menuEntry)
@@ -577,7 +577,7 @@ func childNamed(t *testing.T, app *application, group, label string) menuEntry {
 		t.Fatalf("%q is not a group", group)
 	}
 	for _, entry := range parent.children() {
-		if entry.labelOf(app.translator()) == label {
+		if strings.EqualFold(entry.labelOf(app.translator()), label) {
 			return entry
 		}
 	}
@@ -592,7 +592,7 @@ func entryNamed(t *testing.T, app *application, label string) menuEntry {
 	var find func(entries []menuEntry) (menuEntry, bool)
 	find = func(entries []menuEntry) (menuEntry, bool) {
 		for _, entry := range entries {
-			if entry.labelOf(app.translator()) == label {
+			if strings.EqualFold(entry.labelOf(app.translator()), label) {
 				return entry, true
 			}
 			if entry.children != nil {

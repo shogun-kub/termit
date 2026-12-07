@@ -44,7 +44,7 @@ a provisioning script is a hang, not a convenience.
 │    2   Network              counters, WARP, the second transport     │
 │    …                                                                 │
 │    8   Help                 every command and flag                   │
-│    q   quit                                                          │
+│    q   Quit                                                          │
 │                                                                      │
 │  choose [1-8, q]:                                                    │
 └──────────────────────────────────────────────────────────────────────┘

@@ -3,6 +3,8 @@ package i18n_test
 import (
 	"strings"
 	"testing"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/shogun-kub/termit/internal/i18n"
 )
@@ -106,6 +108,26 @@ func TestFormattingKeepsTheVerbs(t *testing.T) {
 		got := i18n.New(lang).Tf(i18n.MenuPastEnd, "9")
 		if !strings.Contains(got, "9") {
 			t.Errorf("%s: the value did not reach the message: %q", lang, got)
+		}
+	}
+}
+
+// The menu is a list of actions, so every label starts with a capital; a screen that mixes "Show" and
+// "rotate" reads as a mistake. Keys ending in .label are exactly the menu labels, and a label that starts
+// with a symbol (the back arrow) keeps its shape.
+func TestEveryMenuLabelStartsWithACapital(t *testing.T) {
+	t.Parallel()
+	for _, lang := range []i18n.Lang{i18n.EN, i18n.RU} {
+		tr := i18n.New(lang)
+		for _, key := range i18n.Keys() {
+			if !strings.HasSuffix(string(key), ".label") {
+				continue
+			}
+			value := tr.T(key)
+			first, _ := utf8.DecodeRuneInString(value)
+			if unicode.IsLower(first) {
+				t.Errorf("%s/%s = %q: a menu label starts with a capital", lang, key, value)
+			}
 		}
 	}
 }

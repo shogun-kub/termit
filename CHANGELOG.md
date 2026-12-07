@@ -137,6 +137,11 @@ pre-releases, and whoever installs the release skipped them.
 
 ### Changed
 
+- **Every menu label starts with a capital.** The screen mixed both spellings — `State` and `Network`
+  above entries reading `show` and `rotate` — and nothing said which was right, so a new entry could go
+  either way. Both catalogs now capitalise every label, the chrome included (`← Back`, `Quit`), in
+  English and in Russian; a test walks both catalogs, so the next label added cannot drift.
+
 - **A release is one archive per architecture.** `termit_<version>_linux_<arch>.tar.gz` holds both
   binaries, the two bootstrap scripts, the server's units and a `SHA256SUMS` that covers them. The release
   page carries the two archives, the two scripts and one `SHA256SUMS` instead of fourteen loose files.

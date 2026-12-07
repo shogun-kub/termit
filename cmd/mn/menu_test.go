@@ -50,7 +50,7 @@ func findEntry(t *testing.T, m *menu, label string) menuEntry {
 	var find func(entries []menuEntry) (menuEntry, bool)
 	find = func(entries []menuEntry) (menuEntry, bool) {
 		for _, entry := range entries {
-			if entry.labelOf(m.translator()) == label {
+			if strings.EqualFold(entry.labelOf(m.translator()), label) {
 				return entry, true
 			}
 			if entry.children != nil {
@@ -76,7 +76,7 @@ func childOf(t *testing.T, m *menu, group, label string) menuEntry {
 		t.Fatalf("%q is not a group", group)
 	}
 	for _, entry := range parent.children() {
-		if entry.labelOf(m.translator()) == label {
+		if strings.EqualFold(entry.labelOf(m.translator()), label) {
 			return entry
 		}
 	}
