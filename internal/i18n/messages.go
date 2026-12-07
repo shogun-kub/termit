@@ -118,6 +118,7 @@ const (
 	SubWarpTransportProxyHint      Key = "sub.warp.transport.proxy.hint"
 	SubWarpTransportUsqueLabel     Key = "sub.warp.transport.usque.label"
 	SubWarpTransportUsqueHint      Key = "sub.warp.transport.usque.hint"
+	PromptWarpTransport            Key = "prompt.warp.transport"
 
 	// The host table and the ban list. Both binaries run the same commands, so both menus draw these.
 	SubFirewallStatusLabel  Key = "sub.firewall.status.label"
@@ -358,6 +359,7 @@ var messagesUVRU = map[Key]string{
 	SubWarpTransportProxyHint:      "SOCKS5 от warp-cli: только TCP, нужен /dev/net/tun",
 	SubWarpTransportUsqueLabel:     "usque",
 	SubWarpTransportUsqueHint:      "сайдкар MASQUE: TCP и UDP, без /dev/net/tun",
+	PromptWarpTransport:            "сменить на этот туннель? узел сойдётся заново, службы перезапустятся",
 
 	SubFirewallStatusLabel:  "состояние",
 	SubFirewallStatusHint:   "что применено, что подтверждено и где конфигурация расходится",
@@ -592,6 +594,7 @@ var messagesUVEN = map[Key]string{
 	SubWarpTransportProxyHint:      "warp-cli's SOCKS5: TCP only, needs /dev/net/tun",
 	SubWarpTransportUsqueLabel:     "usque",
 	SubWarpTransportUsqueHint:      "the MASQUE sidecar: TCP and UDP, no /dev/net/tun",
+	PromptWarpTransport:            "switch to this tunnel? the node re-converges and its services restart",
 
 	SubFirewallStatusLabel:  "status",
 	SubFirewallStatusHint:   "what is applied, what was confirmed, and where the configuration disagrees",

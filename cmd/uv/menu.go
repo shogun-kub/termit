@@ -499,9 +499,19 @@ func (a *application) planWarpTransport(ui *termui.UI) ([][]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	// Menu numbers its items, so the answer is the position of the transport in the list.
+	// Menu numbers its items, so the answer is the position of the transport in the list. The switch is
+	// confirmed because it re-converges the node and restarts its services, and a transport that cannot
+	// reach Cloudflare — usque on a network that blocks MASQUE, proxy without /dev/net/tun — leaves the
+	// node with WARP down until the next change.
 	for i, transport := range transports {
 		if choice == fmt.Sprint(i+1) {
+			sure, err := ui.Confirm(transport+": "+tr.T(i18n.PromptWarpTransport), false)
+			if err != nil {
+				return nil, err
+			}
+			if !sure {
+				return nil, nil
+			}
 			return [][]string{{"init", "--warp-transport", transport}}, nil
 		}
 	}

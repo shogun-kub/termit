@@ -706,9 +706,9 @@ func TestWarpTunnelPicksOneOfThree(t *testing.T) {
 	// The menu numbers the three transports, and the answer is their position: a reorder here would send
 	// the operator to the transport they did not pick, so each of the three is pinned.
 	for _, tc := range []struct{ answer, want string }{
-		{"1\n", "init --warp-transport wireguard"},
-		{"2\n", "init --warp-transport proxy"},
-		{"3\n", "init --warp-transport usque"},
+		{"1\ny\n", "init --warp-transport wireguard"},
+		{"2\ny\n", "init --warp-transport proxy"},
+		{"3\ny\n", "init --warp-transport usque"},
 	} {
 		app, _ := menuApp(t, tc.answer, false)
 		plan, err := childNamed(t, app, "egress (WARP)", "tunnel").plan(termui.New(app.in, &strings.Builder{}, termui.Style{}))
@@ -718,5 +718,16 @@ func TestWarpTunnelPicksOneOfThree(t *testing.T) {
 		if got := strings.Join(plan[0], " "); got != tc.want {
 			t.Errorf("%s: plan = %q, want %q", tc.answer, got, tc.want)
 		}
+	}
+
+	// Declining keeps the node as it is: switching a transport re-converges it, and a transport that
+	// cannot reach Cloudflare would take WARP down for nothing.
+	app, _ := menuApp(t, "2\nn\n", false)
+	plan, err := childNamed(t, app, "egress (WARP)", "tunnel").plan(termui.New(app.in, &strings.Builder{}, termui.Style{}))
+	if err != nil {
+		t.Fatalf("declined: plan: %v", err)
+	}
+	if plan != nil {
+		t.Errorf("declining still planned %v", plan)
 	}
 }
