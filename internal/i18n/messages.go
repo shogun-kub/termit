@@ -110,6 +110,15 @@ const (
 	SubWarpRotateLabel    Key = "sub.warp.rotate.label"
 	SubWarpRotateHint     Key = "sub.warp.rotate.hint"
 
+	SubWarpTransportLabel          Key = "sub.warp.transport.label"
+	SubWarpTransportHint           Key = "sub.warp.transport.hint"
+	SubWarpTransportWireguardLabel Key = "sub.warp.transport.wireguard.label"
+	SubWarpTransportWireguardHint  Key = "sub.warp.transport.wireguard.hint"
+	SubWarpTransportProxyLabel     Key = "sub.warp.transport.proxy.label"
+	SubWarpTransportProxyHint      Key = "sub.warp.transport.proxy.hint"
+	SubWarpTransportUsqueLabel     Key = "sub.warp.transport.usque.label"
+	SubWarpTransportUsqueHint      Key = "sub.warp.transport.usque.hint"
+
 	// The host table and the ban list. Both binaries run the same commands, so both menus draw these.
 	SubFirewallStatusLabel  Key = "sub.firewall.status.label"
 	SubFirewallStatusHint   Key = "sub.firewall.status.hint"
@@ -341,6 +350,15 @@ var messagesUVRU = map[Key]string{
 	SubWarpRotateLabel:    "rotate",
 	SubWarpRotateHint:     "новое устройство в Cloudflare; старое перестаёт работать",
 
+	SubWarpTransportLabel:          "туннель",
+	SubWarpTransportHint:           "где он живёт: в ядре, в warp-cli или в сайдкаре MASQUE",
+	SubWarpTransportWireguardLabel: "wireguard",
+	SubWarpTransportWireguardHint:  "внутри ядра: TCP и UDP, без /dev/net/tun",
+	SubWarpTransportProxyLabel:     "proxy",
+	SubWarpTransportProxyHint:      "SOCKS5 от warp-cli: только TCP, нужен /dev/net/tun",
+	SubWarpTransportUsqueLabel:     "usque",
+	SubWarpTransportUsqueHint:      "сайдкар MASQUE: TCP и UDP, без /dev/net/tun",
+
 	SubFirewallStatusLabel:  "состояние",
 	SubFirewallStatusHint:   "что применено, что подтверждено и где конфигурация расходится",
 	SubFirewallOnLabel:      "включить",
@@ -565,6 +583,15 @@ var messagesUVEN = map[Key]string{
 	SubWarpSelectedHint:   "only the domains you list",
 	SubWarpRotateLabel:    "rotate",
 	SubWarpRotateHint:     "a new Cloudflare device; the old one stops working",
+
+	SubWarpTransportLabel:          "tunnel",
+	SubWarpTransportHint:           "where it lives: inside the core, in warp-cli, or in the MASQUE sidecar",
+	SubWarpTransportWireguardLabel: "wireguard",
+	SubWarpTransportWireguardHint:  "inside the core: TCP and UDP, no /dev/net/tun",
+	SubWarpTransportProxyLabel:     "proxy",
+	SubWarpTransportProxyHint:      "warp-cli's SOCKS5: TCP only, needs /dev/net/tun",
+	SubWarpTransportUsqueLabel:     "usque",
+	SubWarpTransportUsqueHint:      "the MASQUE sidecar: TCP and UDP, no /dev/net/tun",
 
 	SubFirewallStatusLabel:  "status",
 	SubFirewallStatusHint:   "what is applied, what was confirmed, and where the configuration disagrees",

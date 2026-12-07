@@ -315,6 +315,7 @@ func (a *application) menuEntries() []menuEntry {
 func (a *application) warpEntries() []menuEntry {
 	return []menuEntry{
 		{labelKey: i18n.SubWarpShowLabel, hintKey: i18n.SubWarpShowHint, plan: fixed("warp", "status")},
+		{labelKey: i18n.SubWarpTransportLabel, hintKey: i18n.SubWarpTransportHint, plan: a.planWarpTransport},
 		{labelKey: i18n.SubWarpAllLabel, hintKey: i18n.SubWarpAllHint, plan: fixed("warp", "mode", "all")},
 		{labelKey: i18n.SubWarpOffLabel, hintKey: i18n.SubWarpOffHint, plan: fixed("warp", "mode", "off")},
 		{labelKey: i18n.SubWarpSelectedLabel, hintKey: i18n.SubWarpSelectedHint, plan: a.planWarpSelected},
@@ -481,6 +482,30 @@ func (a *application) planWarpSelected(ui *termui.UI) ([][]string, error) {
 		return nil, err
 	}
 	return [][]string{{"warp", "mode", "selected", "--selected", domains}}, nil
+}
+
+// planWarpTransport picks where the tunnel lives. It runs `init` because that is the command that owns
+// the transport: it writes the key, rebuilds the units the transport needs and re-registers the device
+// where re-registration is what the change means.
+func (a *application) planWarpTransport(ui *termui.UI) ([][]string, error) {
+	tr := a.translator()
+	transports := []string{config.WarpTransportWireGuard, config.WarpTransportProxy, config.WarpTransportUsque}
+	items := []termui.Item{
+		{Label: tr.T(i18n.SubWarpTransportWireguardLabel), Hint: tr.T(i18n.SubWarpTransportWireguardHint)},
+		{Label: tr.T(i18n.SubWarpTransportProxyLabel), Hint: tr.T(i18n.SubWarpTransportProxyHint)},
+		{Label: tr.T(i18n.SubWarpTransportUsqueLabel), Hint: tr.T(i18n.SubWarpTransportUsqueHint)},
+	}
+	choice, err := ui.Menu(items)
+	if err != nil {
+		return nil, err
+	}
+	// Menu numbers its items, so the answer is the position of the transport in the list.
+	for i, transport := range transports {
+		if choice == fmt.Sprint(i+1) {
+			return [][]string{{"init", "--warp-transport", transport}}, nil
+		}
+	}
+	return nil, nil
 }
 
 // planWarpRotate moves the node to a fresh WARP identity, which is what gets it out of an exit address

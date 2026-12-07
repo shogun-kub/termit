@@ -7,6 +7,12 @@ pre-releases, and whoever installs the release skipped them.
 
 ### Added
 
+- **The menu picks where the WARP tunnel lives.** *Network → egress (WARP) → tunnel* asks which of the
+  three transports to use — `wireguard` inside the core, `proxy` through warp-cli, `usque` through the
+  MASQUE sidecar — and converges with `init --warp-transport`. The flag existed since the sidecar
+  arrived, but the menu offered only the mode and the rotation, and `docs/guide/menu.md` neither listed
+  it nor explained its absence.
+
 - **The management server bans what hammers its URLs.** A node's guard reads nginx's access log; the
   server is its own web server, so it now writes every 4xx answer to
   `/var/lib/termit/mn/failures.log` in the same shape, and `termit-mn guard` counts that file with the same

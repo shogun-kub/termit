@@ -90,7 +90,8 @@ runs.
 **Network** — *counters, WARP, the second transport*
 
 - `net` — sample the TCP counters: is the node dropping, or the path?
-- `warp` — show the egress, switch between `all`, `off` and `selected`, or rotate the device
+- `warp` — show the egress, switch between `all`, `off` and `selected`, choose where the tunnel lives
+  (`wireguard`, `proxy`, `usque`), or rotate the device
 - `transport` — turn Hysteria2 on UDP/443 on or off; the answer defaults to what the node already does
 
 **Clients** — *links, the client page, devices*

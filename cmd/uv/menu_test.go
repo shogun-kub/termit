@@ -281,10 +281,10 @@ func TestTheMenuTreeFitsOnOneScreen(t *testing.T) {
 		}
 	}
 	walk(top)
-	// 23 commands, four of which were their own menu and are now groups of 5, 3, 6 and 5 leaves, plus
+	// 23 commands, four of which were their own menu and are now groups of 6, 3, 6 and 5 leaves, plus
 	// the second cycle `agent --once` that the CLI always had.
-	if leaves != 40 {
-		t.Errorf("the tree has %d leaves, want 40", leaves)
+	if leaves != 41 {
+		t.Errorf("the tree has %d leaves, want 41", leaves)
 	}
 }
 
@@ -699,4 +699,24 @@ func TestMenuSpeaksTheConfiguredLanguage(t *testing.T) {
 			t.Errorf("Cyrillic leaked onto a console that cannot show it:\n%s", rendered)
 		}
 	})
+}
+
+func TestWarpTunnelPicksOneOfThree(t *testing.T) {
+	t.Parallel()
+	// The menu numbers the three transports, and the answer is their position: a reorder here would send
+	// the operator to the transport they did not pick, so each of the three is pinned.
+	for _, tc := range []struct{ answer, want string }{
+		{"1\n", "init --warp-transport wireguard"},
+		{"2\n", "init --warp-transport proxy"},
+		{"3\n", "init --warp-transport usque"},
+	} {
+		app, _ := menuApp(t, tc.answer, false)
+		plan, err := childNamed(t, app, "egress (WARP)", "tunnel").plan(termui.New(app.in, &strings.Builder{}, termui.Style{}))
+		if err != nil {
+			t.Fatalf("%s: plan: %v", tc.answer, err)
+		}
+		if got := strings.Join(plan[0], " "); got != tc.want {
+			t.Errorf("%s: plan = %q, want %q", tc.answer, got, tc.want)
+		}
+	}
 }
