@@ -1,7 +1,11 @@
 package main
 
 import (
+	"archive/tar"
 	"bytes"
+	"compress/gzip"
+	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -258,5 +262,60 @@ func TestReleaseRefusesAVersionPastAnAcceptedAdvisory(t *testing.T) {
 	err := run([]string{"--version", "v0.6.0", "--root", root}, &stdout, &stderr)
 	if err == nil || !strings.Contains(err.Error(), "GO-1") || !strings.Contains(err.Error(), "bump the module") {
 		t.Fatalf("a version at the deadline = %v, want a refusal naming the advisory and the action", err)
+	}
+}
+
+// TestTheArchiveCarriesItsOwnNames pins the two contracts the installers read: the archive's own name,
+// and the fact that its members keep the names and modes the scripts expect. A mode lost on a Windows
+// build is a binary an operator unpacks and cannot run.
+func TestTheArchiveCarriesItsOwnNames(t *testing.T) {
+	t.Parallel()
+	if got := archiveName("v0.1.0", "amd64"); got != "termit_v0.1.0_linux_amd64.tar.gz" {
+		t.Fatalf("archiveName = %q", got)
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "termit-uv_v0.1.0_linux_amd64"), []byte("binary"), 0o755); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "termit-uv.service"), []byte("unit"), 0o644); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+	target := filepath.Join(t.TempDir(), "archive.tar.gz")
+	packed := []packedFile{
+		{name: "termit-uv_v0.1.0_linux_amd64", mode: 0o755},
+		{name: "termit-uv.service", mode: 0o644},
+	}
+	if err := writeArchive(dir, target, packed); err != nil {
+		t.Fatalf("writeArchive: %v", err)
+	}
+	file, err := os.Open(target)
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	defer func() { _ = file.Close() }()
+	compressed, err := gzip.NewReader(file)
+	if err != nil {
+		t.Fatalf("gzip: %v", err)
+	}
+	reader := tar.NewReader(compressed)
+	modes := map[string]os.FileMode{}
+	for {
+		header, err := reader.Next()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			t.Fatalf("next: %v", err)
+		}
+		modes[header.Name] = os.FileMode(header.Mode)
+	}
+	if len(modes) != 2 {
+		t.Fatalf("members = %v, want two", modes)
+	}
+	if modes["termit-uv_v0.1.0_linux_amd64"].Perm() != 0o755 {
+		t.Errorf("binary mode = %v, want 0755", modes["termit-uv_v0.1.0_linux_amd64"])
+	}
+	if modes["termit-uv.service"].Perm() != 0o644 {
+		t.Errorf("unit mode = %v, want 0644", modes["termit-uv.service"])
 	}
 }

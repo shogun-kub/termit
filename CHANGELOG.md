@@ -3,9 +3,28 @@ What each release changed, written for the people who run Termit. Newest first;
 carries every section back to the last release: the versions in between were handed out only as
 pre-releases, and whoever installs the release skipped them.
 
-## 0.8.0 — 2026-11-28
+## 0.8.0 — 2026-12-07
 
 ### Added
+
+- **The menu picks where the WARP tunnel lives.** *Network → egress (WARP) → tunnel* asks which of the
+  three transports to use — `wireguard` inside the core, `proxy` through warp-cli, `usque` through the
+  MASQUE sidecar — and converges with `init --warp-transport`. The flag existed since the sidecar
+  arrived, but the menu offered only the mode and the rotation, and `docs/guide/menu.md` neither listed
+  it nor explained its absence.
+
+- **The management server bans what hammers its URLs.** A node's guard reads nginx's access log; the
+  server is its own web server, so it now writes every 4xx answer to
+  `/var/lib/termit/mn/failures.log` in the same shape, and `termit-mn guard` counts that file with the same
+  ladder: ten refusals from one source inside five minutes earn a five-minute ban in `inet termit_mn`, and
+  a repeat doubles it up to an hour. A wrong subscription token, a mistyped path and a scanned port now get
+  the same answer, and the ban lives in nftables, so the source stops reaching the TLS listener at all. A
+  per-source budget stops a flood from becoming a flood on disk, and a subscription token never reaches the
+  log. The budget on `/sub` that was counted per token gained a per-address one too: a guesser changes the
+  token with every request, and the old counter never fired. A node the operator disabled is the one
+  exception: its link is a real token, so the client still gets 404, and that refusal is never counted. A
+  rotated link is the opposite by design: rotation is what cuts off whoever still holds the old one, so its
+  404 is counted like any guess.
 
 - **Both binaries complete their own command lines.** `termit-uv completion bash|zsh` and
   `termit-mn completion bash|zsh` write a script with the commands, their subcommands and the flags each
@@ -118,6 +137,19 @@ pre-releases, and whoever installs the release skipped them.
 
 ### Changed
 
+- **Every menu label starts with a capital.** The screen mixed both spellings — `State` and `Network`
+  above entries reading `show` and `rotate` — and nothing said which was right, so a new entry could go
+  either way. Both catalogs now capitalise every label, the chrome included (`← Back`, `Quit`), in
+  English and in Russian; a test walks both catalogs, so the next label added cannot drift.
+
+- **A release is one archive per architecture.** `termit_<version>_linux_<arch>.tar.gz` holds both
+  binaries, the two bootstrap scripts, the server's units and a `SHA256SUMS` that covers them. The release
+  page carries the two archives, the two scripts and one `SHA256SUMS` instead of fourteen loose files.
+  `uv.sh` and `mn.sh` download the archive, check it against the release's `SHA256SUMS` and unpack it;
+  an unpacked archive installs offline from the directory it made (`./uv.sh --version v…`).
+  `termit-uv upgrade` and `termit-mn update --apply` take the binary out of the same archive, so a binary
+  is published in one place and one digest covers it.
+
 - **The menu says what the documents say.** The node menu's membership group is «Прокси-сеть» instead
   of «Меш», and the ban menu says «бан» where the node state says «блокировка»: one word used to mean
   both the engine's bans and a blocked node.
@@ -137,6 +169,12 @@ pre-releases, and whoever installs the release skipped them.
   waits for every configured management server (the quorum gate `IMPLEMENTATION_PLAN.md` §5.2.1 asks for).
 
 ### Fixed
+
+- **A clean install with the QUIC transport no longer fails on its own certificate.** The transport's
+  config names `tls.cert`, and Hysteria2 reads the whole file before it listens, so the trial start that
+  validates it ran against a `fullchain.pem` the same install had not issued yet:
+  `invalid config: tls.cert: stat /var/lib/termit/uv/certs/fullchain.pem: no such file or directory`, and
+  the first `init` on a fresh node stopped there. The step now runs after the certificate step.
 
 - **A failed check reaches `uv show` with its class and its latency.** The check row had no wire tags, so the
   admin socket sent Go field names while the CLI decoded snake_case: every failed check printed `failed ()`

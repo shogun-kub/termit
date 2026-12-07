@@ -1,6 +1,9 @@
 package main
 
 import (
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
 	"context"
 	"fmt"
 	"net/http"
@@ -20,20 +23,47 @@ import (
 // worked by reading the file.
 func releaseServer(t *testing.T, ver, body string) *httptest.Server {
 	t.Helper()
-	asset := "termit-uv_" + ver + "_linux_amd64"
+	archive := release.Archive(ver, "amd64")
+	packed := archiveBody(t, map[string]string{
+		release.Asset("termit-uv", ver, "amd64"): body,
+		release.Asset("termit-mn", ver, "amd64"): "the server build",
+	})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/" + ver + "/SHA256SUMS":
-			fmt.Fprintf(w, "%s  %s\n%s  termit-mn_%s_linux_amd64\n", release.Digest([]byte(body)), asset,
-				strings.Repeat("a", 64), ver)
-		case "/" + ver + "/" + asset:
-			fmt.Fprint(w, body)
+			fmt.Fprintf(w, "%s  %s\n", release.Digest(packed), archive)
+		case "/" + ver + "/" + archive:
+			_, _ = w.Write(packed)
 		default:
 			http.NotFound(w, r)
 		}
 	}))
 	t.Cleanup(server.Close)
 	return server
+}
+
+// archiveBody packs members into the gzip-compressed tar a release publishes.
+func archiveBody(t *testing.T, members map[string]string) []byte {
+	t.Helper()
+	var buffer bytes.Buffer
+	compressed := gzip.NewWriter(&buffer)
+	archive := tar.NewWriter(compressed)
+	for name, body := range members {
+		header := &tar.Header{Name: name, Mode: 0o755, Size: int64(len(body)), Typeflag: tar.TypeReg}
+		if err := archive.WriteHeader(header); err != nil {
+			t.Fatalf("write the header of %s: %v", name, err)
+		}
+		if _, err := archive.Write([]byte(body)); err != nil {
+			t.Fatalf("write %s: %v", name, err)
+		}
+	}
+	if err := archive.Close(); err != nil {
+		t.Fatalf("close the archive: %v", err)
+	}
+	if err := compressed.Close(); err != nil {
+		t.Fatalf("close the compressor: %v", err)
+	}
+	return buffer.Bytes()
 }
 
 func TestUpgradeReplacesTheBinaryAndKeepsTheOld(t *testing.T) {

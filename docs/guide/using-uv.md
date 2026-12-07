@@ -47,8 +47,10 @@ release tag — `v0.7.0`, for example.
 `https://mn.example.com/6rfjdqfn5nno`, not the bare host. The prefix is where the API lives, and a node
 given only the host reaches nothing — it will say so rather than reporting a bad invite.
 
-The script verifies the release checksum against `SHA256SUMS`, installs `termit-uv`, runs
-`termit-uv init` (which does the actual work) and then `termit-uv enroll` with your invite. `--mn`
+The script downloads the release archive for your architecture, verifies it against `SHA256SUMS`, unpacks
+it, installs `termit-uv`, runs `termit-uv init` (which does the actual work) and then `termit-uv enroll`
+with your invite. A release is one archive per architecture; unpack it and run `./uv.sh` from the
+directory it made, and the script installs from that tree without downloading anything. `--mn`
 reaches both: `init --mn` writes it to the configuration as `mn.url`, which is what the agent reads on
 every sync, and `enroll` uses it for the registration itself. Running `termit-uv enroll --mn URL`
 yourself later also records the URL when the configuration has none.
@@ -63,7 +65,7 @@ Useful variations:
 | let it ask instead of passing flags | `--wizard` — installs the binary, then runs `termit-uv wizard` |
 | see what would happen, change nothing | `--dry-run` |
 | a mirror or a local directory instead of GitHub | `--base-url https://mirror.example.com/termit` |
-| verify against a digest you have | `--sha256 <hex>` (or `--checksum-file SHA256SUMS`) |
+| verify against a digest you have | `--sha256 <hex>` (the binary; `--checksum-file SHA256SUMS` covers the archive) |
 | your own build, not a release | install the binary yourself and run `termit-uv init` |
 | opt out of WARP | `--no-warp`, later `termit-uv warp mode off` |
 | change how WARP carries traffic | `termit-uv init --warp-transport wireguard` (inside the core, TCP and UDP), `usque` (the MASQUE sidecar, TCP and UDP, for a box whose `warp-cli` cannot carry UDP) or `proxy` (the `warp-cli` sidecar, TCP only) |

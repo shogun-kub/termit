@@ -867,7 +867,7 @@ design document now says the same.
 | Task | Where | Verified |
 |---|---|---|
 | A release tool, `go run ./deploy/release --version v0.1.0`, that cross-compiles both binaries for linux/amd64 and linux/arm64 (`CGO_ENABLED=0 -trimpath`), stamps version/commit/date, copies `uv.sh` and `termit-mn.service` out of the repository, and writes `SHA256SUMS` | `deploy/release` | unit tests for the asset-name contract, the version pattern, the checksum format, digesting and both refusals; two builds with a fixed commit and date produce byte-identical `SHA256SUMS` |
-| Asset names exactly as the installer expects, with `uv.sh` published beside them; no tarballs | `deploy/release` | lab: `sha256sum -c SHA256SUMS` on all six files, then an install from the release directory — `termit-uv v0.1.0 (commit …, api 1, profile v1)`, identity and certificate intact, services active; the server binary reports the same version after a restart |
+| Asset names exactly as the installer expects, with `uv.sh` published beside them; no tarballs (0.8.0 changed this: one archive per architecture, with the units and scripts inside) | `deploy/release` | lab: `sha256sum -c SHA256SUMS` on all six files, then an install from the release directory — `termit-uv v0.1.0 (commit …, api 1, profile v1)`, identity and certificate intact, services active; the server binary reports the same version after a restart |
 | CI: `govulncheck` against our packages; a tag-triggered release job that builds, verifies the checksums and attaches the artifacts; a manual door on `release/<version>` that publishes the same artifacts as a `pre-v<version>-<run>` pre-release | `.github/workflows/ci.yaml`, `.github/workflows/release.yaml` | `govulncheck v1.9.0` locally: no vulnerabilities reachable from our code; the workflow runs the same commands the release tool documents |
 
 ### 3.2 0.2.0 — a server that is hard to find, menus that are usable
@@ -1343,9 +1343,11 @@ Two decisions the server forced:
   operator sees. That is also why the blocklist interval on the server is the timer file rather than
   `security.firewall.blocklist_refresh`: the server's units are edited, not generated.
 
-The server's guard counts scans only: the server writes its log to the journal, and its admin API is
-rate-limited instead of banned. `guard status` says `log: none: this component keeps no access log`
-rather than pretending a signal exists.
+The server's guard counts scans and refusals: the server is its own web server, so it writes every 4xx
+answer to `/var/lib/termit/mn/failures.log` in the shape the guard already parses, and a source that keeps
+guessing a subscription token or a path meets the same ladder a node's scanner does. `guard status` names
+that file instead of saying it has none; the per-source budget bounds it, so a flood cannot grow the log
+faster than the guard bans its source.
 
 One bug fixed on the way: `bans block` built the never-ban set from `ssh_from` alone, so the
 management server's address — which the guard refuses to ban itself — could be blocked by hand and cut
@@ -2537,7 +2539,29 @@ that keeps it out and what it depends on.
 mesh, with the ten lab drills green), §5.2.4 (the second vantage, including the `status` line and the
 metric), §5.2.5 (completion, with the per-command flag table) and §5.2.6 (the WebSocket rendering, off
 unless asked for). §5.2.2 and §5.2.3 stayed out for the reason each one states — both wait on a decision
-that is not mine to make — and they are what the next release starts with.
+that is not mine to make — and they are what the next release starts with. One more was added after the
+freeze and before the tag, at the owner's request: the server's ban engine counts its own refusals
+(§5.2.7).
+
+**Proved on the lab, 2026-11-28 (checklist items 6 and 7).** Both binaries were built with
+`deploy/release --version v0.8.0`, installed over the path their units run, and reported `v0.8.0 (commit
+b4f6805, built 2026-11-28T19:34:22Z)`; the server came up on schema 11 with its mesh up to date at epoch 8,
+and the node's `sync --check` found no drift. The way back was proved twice on the same node: a corrupted
+`SHA256SUMS` was refused before anything was replaced (`does not match the release's SHA256SUMS`), and a
+valid digest over a truncated asset let the swap happen, failed the convergence (`signal: segmentation
+fault`), and put the previous binary back byte for byte with the agent still active. The lab was then put
+back on a dev build and the `.prev` copies removed.
+
+The run found one thing that is not about this build: `termit-uv doctor` on `termit-uv1` reports `warp fail
+— the tunnel exits at 134.0.104.27 without WARP`, and `warp status` says `egress: direct` with `fail: open
+(direct)`. The binary from before the release said exactly the same, so it is the lab's WARP registration or
+its path, not 0.8.0. It is recorded because it is the failure mode §5.2.4's egress measurement exists to
+make visible, and because it means the lab cannot stand in for the production pass on anything WARP touches.
+
+**Re-checked, 2026-11-29.** The block was the registration, not the path: a node rebuilt from scratch
+issued a new WARP identity and egressed `on, via 104.28.222.16` at 315 ms, `udp: through warp`, and
+`termit-mn uv show` measured `egress: warp via 104.28.222.16`. The lab can test the WireGuard transport
+after all; what it still cannot is IPv6 (no outbound route) and `usque` (no sidecar).
 
 #### 5.2.1 Several MNs in one mesh
 
@@ -3043,6 +3067,30 @@ deprecated** and might be removed, urging XHTTP instead. It works in 26.11.9, an
 the client that cannot read XHTTP is the whole point; if a future core drops it, this rendering goes
 with it and a stock-sing-box client has no answer again. That is a reason to keep the client matrix
 in `OPERATIONS.md` §8.1 current, not a reason to remove it now.
+
+#### 5.2.7 Banning what hammers the server's URLs
+
+The server has the same ban engine as a node (`termit-mn guard`), but on the server it only ever counted
+scans: a node's guard reads nginx's access log, and the server is its own web server, so the 4xx signal
+had no input. A guessed subscription token, a scanned path and a mistyped URL therefore cost a TLS
+handshake, a hash and a database lookup each, and nothing ended the loop.
+
+The fix is one file and one wiring line: every request passes a recorder, and a 4xx answer becomes one
+line in `/var/lib/termit/mn/failures.log` in the shape the guard already parses. The guard follows the
+same ladder as on a node (`security.guard.path404`: ten refusals inside five minutes for a five-minute
+ban, doubling to an hour), the ban lives in `inet termit_mn`, and the source stops reaching the listener.
+Three bounds keep the input from becoming a liability: a per-source budget of four lines per refusal the
+ladder needs, a truncation of the file above 8 MiB at start-up, and a redacted `/sub/` path, because the
+token is a capability and the log is a file on disk. The subscription budget, which was counted per
+token, also gained a per-address one: a guesser changes the token with every request, so the old counter
+never fired.
+
+The price is that a client left polling a rotated or mistyped link is banned like a guesser — five minutes,
+doubled if it persists. That is what rotation is for: it cuts off whoever still holds the old link, so a
+retired digest is never kept and the old link cannot be told from a guess by construction. A node the
+operator disabled is the exception, because the operator disabled the node and not its users: the token is
+real, the 404 is marked benign at the source, and the client is left alone. That is the trade a node
+already makes with a wrong `proxy path`, the ban is bounded, and a fresh link is the fix.
 
 ### 5.3 Parked
 

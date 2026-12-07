@@ -736,21 +736,23 @@ wget -q https://github.com/shogun-kub/termit/releases/latest/download/uv.sh
 sudo sh uv.sh --mn https://mn.example.com/6rfjdqfn5nno --domain node.example.com --invite ABCD-EFGH
 ```
 
-The bootstrap resolves a release (the newest published one, or the one `--version` names), verifies its
-checksum, installs `termit-uv`, pinned `xray-core`, and the `cloudflare-warp` package only for the `proxy`
-transport, then runs `termit-uv init`.
-Non-interactive by design; `termit-uv doctor` for diagnosis, `termit-uv uninstall [--purge]` for removal. A host
-that cannot run WARP is not a failed install: `termit-uv init` records the refusal, keeps the mode the owner
-asked for, and leaves traffic on the direct path.
+The bootstrap resolves a release (the newest published one, or the one `--version` names), downloads the
+one archive that matches the architecture, checks it against the release's `SHA256SUMS`, unpacks it, and
+installs `termit-uv`, pinned `xray-core`, and the `cloudflare-warp` package only for the `proxy`
+transport, then runs `termit-uv init`. Run from an unpacked archive it installs from the tree it sits in
+and downloads nothing. Non-interactive by design; `termit-uv doctor` for diagnosis, `termit-uv uninstall
+[--purge]` for removal. A host that cannot run WARP is not a failed install: `termit-uv init` records the
+refusal, keeps the mode the owner asked for, and leaves traffic on the direct path.
 
 An installed node moves to another release with `termit-uv upgrade`. Without `--to` it installs the
 version the management server reported at the last sync — `server_version`, which `termit-uv status`
 prints as `server:` — so a node follows its server and never picks up `latest` or a `vX.Y.ZpN` build.
-The binary is checked against the release's `SHA256SUMS`, written beside the running one, and swapped in
-with the previous file kept as `termit-uv.prev`; the new binary then runs `init` against the same
-configuration, because it is the one that knows what its own release needs. A converge that fails puts
-the previous binary back. `--check` says what a run would do and downloads nothing, `--release-base`
-points at a mirror, and the menu's Node group says so plainly when there is nothing to install.
+The release archive is checked against the release's `SHA256SUMS` and the binary is taken out of it,
+written beside the running one, and swapped in with the previous file kept as `termit-uv.prev`; the new
+binary then runs `init` against the same configuration, because it is the one that knows what its own
+release needs. A converge that fails puts the previous binary back. `--check` says what a run would do
+and downloads nothing, `--release-base` points at a mirror, and the menu's Node group says so plainly when
+there is nothing to install.
 
 The Xray release is pinned in the binary with a per-architecture SHA-256 taken from the release's
 `.dgst` file. The archive is verified before anything is extracted, cached by digest, and a mismatch

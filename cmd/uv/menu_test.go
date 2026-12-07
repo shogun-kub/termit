@@ -116,14 +116,14 @@ func TestMenuEntriesRunTheCommandsTheyName(t *testing.T) {
 	// end, so a mismatch here is a menu that cannot work.
 	app, _ := menuApp(t, "", false)
 	want := map[string]string{
-		"status":          "status",
-		"doctor":          "doctor",
-		"sync now":        "sync",
-		"check drift":     "sync --check",
-		"print vless URI": "uri",
-		"lift a block":    "unblock",
-		"guard":           "guard status",
-		"help":            "help",
+		"Status":          "status",
+		"Doctor":          "doctor",
+		"Sync now":        "sync",
+		"Check drift":     "sync --check",
+		"Print vless URI": "uri",
+		"Lift a block":    "unblock",
+		"Guard":           "guard status",
+		"Help":            "help",
 	}
 	seen := map[string]bool{}
 	var walk func(entries []menuEntry)
@@ -281,10 +281,10 @@ func TestTheMenuTreeFitsOnOneScreen(t *testing.T) {
 		}
 	}
 	walk(top)
-	// 23 commands, four of which were their own menu and are now groups of 5, 3, 6 and 5 leaves, plus
+	// 23 commands, four of which were their own menu and are now groups of 6, 3, 6 and 5 leaves, plus
 	// the second cycle `agent --once` that the CLI always had.
-	if leaves != 40 {
-		t.Errorf("the tree has %d leaves, want 40", leaves)
+	if leaves != 41 {
+		t.Errorf("the tree has %d leaves, want 41", leaves)
 	}
 }
 
@@ -577,7 +577,7 @@ func childNamed(t *testing.T, app *application, group, label string) menuEntry {
 		t.Fatalf("%q is not a group", group)
 	}
 	for _, entry := range parent.children() {
-		if entry.labelOf(app.translator()) == label {
+		if strings.EqualFold(entry.labelOf(app.translator()), label) {
 			return entry
 		}
 	}
@@ -592,7 +592,7 @@ func entryNamed(t *testing.T, app *application, label string) menuEntry {
 	var find func(entries []menuEntry) (menuEntry, bool)
 	find = func(entries []menuEntry) (menuEntry, bool) {
 		for _, entry := range entries {
-			if entry.labelOf(app.translator()) == label {
+			if strings.EqualFold(entry.labelOf(app.translator()), label) {
 				return entry, true
 			}
 			if entry.children != nil {
@@ -675,7 +675,7 @@ func TestMenuSpeaksTheConfiguredLanguage(t *testing.T) {
 			t.Fatalf("exit = %d", code)
 		}
 		rendered := out.String()
-		if !strings.Contains(rendered, "Termit — узел") {
+		if !strings.Contains(strings.ReplaceAll(rendered, "\u00a0", " "), "Termit — узел") {
 			t.Errorf("the menu title is not Russian:\n%s", rendered)
 		}
 		if !strings.Contains(rendered, "Состояние") {
@@ -699,4 +699,35 @@ func TestMenuSpeaksTheConfiguredLanguage(t *testing.T) {
 			t.Errorf("Cyrillic leaked onto a console that cannot show it:\n%s", rendered)
 		}
 	})
+}
+
+func TestWarpTunnelPicksOneOfThree(t *testing.T) {
+	t.Parallel()
+	// The menu numbers the three transports, and the answer is their position: a reorder here would send
+	// the operator to the transport they did not pick, so each of the three is pinned.
+	for _, tc := range []struct{ answer, want string }{
+		{"1\ny\n", "init --warp-transport wireguard"},
+		{"2\ny\n", "init --warp-transport proxy"},
+		{"3\ny\n", "init --warp-transport usque"},
+	} {
+		app, _ := menuApp(t, tc.answer, false)
+		plan, err := childNamed(t, app, "egress (WARP)", "tunnel").plan(termui.New(app.in, &strings.Builder{}, termui.Style{}))
+		if err != nil {
+			t.Fatalf("%s: plan: %v", tc.answer, err)
+		}
+		if got := strings.Join(plan[0], " "); got != tc.want {
+			t.Errorf("%s: plan = %q, want %q", tc.answer, got, tc.want)
+		}
+	}
+
+	// Declining keeps the node as it is: switching a transport re-converges it, and a transport that
+	// cannot reach Cloudflare would take WARP down for nothing.
+	app, _ := menuApp(t, "2\nn\n", false)
+	plan, err := childNamed(t, app, "egress (WARP)", "tunnel").plan(termui.New(app.in, &strings.Builder{}, termui.Style{}))
+	if err != nil {
+		t.Fatalf("declined: plan: %v", err)
+	}
+	if plan != nil {
+		t.Errorf("declining still planned %v", plan)
+	}
 }

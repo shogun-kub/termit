@@ -308,7 +308,21 @@ func buildHandler(cfg *config.Config, db *store.Store, logger *slog.Logger,
 		},
 		CertPath: filepath.Join(cfg.CertDir(), "fullchain.pem"),
 		Decoy:    mask,
+		// Four lines per refusal the guard wants: a threshold raised in the configuration still gets
+		// enough input, and the per-source budget still bounds the file.
+		FailureLog:    failureLogPath(cfg),
+		FailureLines:  4 * cfg.Security.Guard.Path404.Attempts,
+		FailureWindow: cfg.Security.Guard.Path404.Window.Std(),
 	})
+}
+
+// failureLogPath hands the server a refusal log only when the guard will read it: a file nobody reads is
+// a file that only grows.
+func failureLogPath(cfg *config.Config) string {
+	if !cfg.Security.Guard.Enabled {
+		return ""
+	}
+	return cfg.FailuresPath()
 }
 
 // mustMasterKey reads the master key once at startup. Without it neither enrollment nor sync can work,

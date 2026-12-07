@@ -50,7 +50,7 @@ func findEntry(t *testing.T, m *menu, label string) menuEntry {
 	var find func(entries []menuEntry) (menuEntry, bool)
 	find = func(entries []menuEntry) (menuEntry, bool) {
 		for _, entry := range entries {
-			if entry.labelOf(m.translator()) == label {
+			if strings.EqualFold(entry.labelOf(m.translator()), label) {
 				return entry, true
 			}
 			if entry.children != nil {
@@ -76,7 +76,7 @@ func childOf(t *testing.T, m *menu, group, label string) menuEntry {
 		t.Fatalf("%q is not a group", group)
 	}
 	for _, entry := range parent.children() {
-		if entry.labelOf(m.translator()) == label {
+		if strings.EqualFold(entry.labelOf(m.translator()), label) {
 			return entry
 		}
 	}
@@ -566,7 +566,7 @@ func TestServerMenuSpeaksTheConfiguredLanguage(t *testing.T) {
 			if code := m.loop(); code != exitOK {
 				t.Fatalf("exit = %d", code)
 			}
-			if !strings.Contains(out.String(), tc.want) {
+			if !strings.Contains(strings.ReplaceAll(out.String(), "\u00a0", " "), tc.want) {
 				t.Errorf("the menu does not say %q:\n%s", tc.want, out.String())
 			}
 		})

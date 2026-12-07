@@ -25,7 +25,7 @@ termit-mn version
 termit-mn status
 ```
 
-`mn.sh` checks the binary against the release's `SHA256SUMS`, backs the registry up, replaces
+`mn.sh` checks the release archive against the release's `SHA256SUMS`, backs the registry up, replaces
 `/usr/bin/termit-mn`, runs `init` against the existing configuration and restarts the unit. The database,
 the master key, the admin token and the certificate stay as they are; the archive lands in
 `/var/lib/termit/mn/backups/` and its path is printed before anything is replaced.

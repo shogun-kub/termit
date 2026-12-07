@@ -1,29 +1,34 @@
-// Command release builds the artifacts of one release: four binaries, the node bootstrap script, the
-// management server's unit and a SHA256SUMS file that covers them.
+// Command release builds the artifacts of one release: one archive per architecture, the two bootstrap
+// scripts, and a SHA256SUMS file that covers them.
 //
 // It is a maintenance tool, not a shipped binary: `go run ./deploy/release --version v0.3.1`. It exists
 // because the release has to be reproducible by a person as well as by CI, and because the naming is a
 // contract — the bootstrap script fetches
-// `<base>/<version>/termit-uv_<version>_linux_<arch>` and `<base>/<version>/SHA256SUMS`, so a renamed
-// asset is a broken installation.
+// `<base>/<version>/termit_<version>_linux_<arch>.tar.gz` and `<base>/<version>/SHA256SUMS`, so a
+// renamed asset is a broken installation.
 //
 // The layout it produces is what `deploy/install/uv.sh` expects:
 //
 //	dist/v0.3.1/
-//	  termit-uv_v0.3.1_linux_amd64
-//	  termit-uv_v0.3.1_linux_arm64
-//	  termit-mn_v0.3.1_linux_amd64
-//	  termit-mn_v0.3.1_linux_arm64
-//	  uv.sh
-//	  termit-mn.service
-//	  termit-mn-firewall-rollback.service, .timer
-//	  termit-mn-firewall.service
-//	  termit-mn-guard.service
-//	  termit-mn-blocklist.service, .timer
-//	  SHA256SUMS
+//	  termit_v0.3.1_linux_amd64.tar.gz   the archive, one per architecture
+//	  termit_v0.3.1_linux_arm64.tar.gz
+//	  uv.sh                              the bootstrap, unversioned so `releases/latest/download` serves it
+//	  mn.sh
+//	  SHA256SUMS                         covers the two archives and the two scripts
+//
+// An archive holds the binaries for its architecture, the scripts, the server's units and its own
+// SHA256SUMS, so an operator who downloads one file has the whole installation and can check it:
+//
+//	termit-uv_v0.3.1_linux_amd64
+//	termit-mn_v0.3.1_linux_amd64
+//	uv.sh, mn.sh
+//	termit-mn.service, termit-mn-firewall*.service, .timer, termit-mn-guard.service, termit-mn-blocklist.*
+//	SHA256SUMS
 package main
 
 import (
+	"archive/tar"
+	"compress/gzip"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -179,7 +184,22 @@ func run(args []string, stdout, stderr io.Writer) error {
 	fmt.Fprintf(stdout, "output:   %s\n\n", directory)
 
 	var artifacts []artifact
+	staging, err := os.MkdirTemp(*out, "build-")
+	if err != nil {
+		return fmt.Errorf("create the staging directory: %w", err)
+	}
+	defer func() { _ = os.RemoveAll(staging) }()
+
 	for _, arch := range platforms {
+		directory := filepath.Join(staging, arch)
+		if err := os.MkdirAll(directory, 0o755); err != nil {
+			return fmt.Errorf("create %s: %w", directory, err)
+		}
+		members := make([]artifact, 0, len(commands)+len(extraFiles))
+		// The modes come from the list, never from the filesystem: this tool runs on Windows too, where
+		// an executable bit does not survive a copy and an archive built there would land a binary an
+		// operator cannot run.
+		packed := make([]packedFile, 0, len(commands)+len(extraFiles))
 		for _, command := range commands {
 			name := assetName(command, *version, arch)
 			if err := build(*goBinary, absoluteRoot, directory, command, arch, *version, stampCommit, stampDate); err != nil {
@@ -189,14 +209,52 @@ func run(args []string, stdout, stderr io.Writer) error {
 			if err != nil {
 				return err
 			}
-			artifacts = append(artifacts, entry)
+			members = append(members, entry)
+			packed = append(packed, packedFile{name: name, mode: 0o755})
 		}
-	}
-	for _, extra := range extraFiles {
-		if err := copyFile(filepath.Join(absoluteRoot, extra.source), filepath.Join(directory, extra.name), extra.mode); err != nil {
+		for _, extra := range extraFiles {
+			if err := copyFile(filepath.Join(absoluteRoot, extra.source), filepath.Join(directory, extra.name), extra.mode); err != nil {
+				return err
+			}
+			entry, err := describe(filepath.Join(directory, extra.name))
+			if err != nil {
+				return err
+			}
+			members = append(members, entry)
+			packed = append(packed, packedFile{name: extra.name, mode: extra.mode})
+		}
+		// The archive carries its own sums: an operator who unpacks it can check the tree with the
+		// command they already know, and the bootstrap script has a digest for the binary it unpacks.
+		sums, err := checksums(members)
+		if err != nil {
 			return err
 		}
-		entry, err := describe(filepath.Join(directory, extra.name))
+		if err := os.WriteFile(filepath.Join(directory, "SHA256SUMS"), sums, 0o644); err != nil {
+			return fmt.Errorf("write the archive's SHA256SUMS: %w", err)
+		}
+		packed = append(packed, packedFile{name: "SHA256SUMS", mode: 0o644})
+		name := archiveName(*version, arch)
+		if err := writeArchive(directory, filepath.Join(*out, *version, name), packed); err != nil {
+			return err
+		}
+		entry, err := describe(filepath.Join(*out, *version, name))
+		if err != nil {
+			return err
+		}
+		artifacts = append(artifacts, entry)
+	}
+	// The bootstrap scripts stay on the release under their unversioned names: `releases/latest/download`
+	// has no way to name a versioned archive, and a participant has to be able to start without knowing
+	// the tag. They are inside the archive as well, because an unpacked release installs offline.
+	bootstrap := []struct{ source, name string }{
+		{"deploy/install/uv.sh", "uv.sh"},
+		{"deploy/install/mn.sh", "mn.sh"},
+	}
+	for _, script := range bootstrap {
+		if err := copyFile(filepath.Join(absoluteRoot, script.source), filepath.Join(*out, *version, script.name), 0o755); err != nil {
+			return err
+		}
+		entry, err := describe(filepath.Join(*out, *version, script.name))
 		if err != nil {
 			return err
 		}
@@ -207,7 +265,7 @@ func run(args []string, stdout, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
-	if err := os.WriteFile(filepath.Join(directory, "SHA256SUMS"), sums, 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(*out, *version, "SHA256SUMS"), sums, 0o644); err != nil {
 		return fmt.Errorf("write SHA256SUMS: %w", err)
 	}
 
@@ -216,8 +274,68 @@ func run(args []string, stdout, stderr io.Writer) error {
 		fmt.Fprintf(stdout, "  %s  %12d  %s\n", entry.Sum[:12], entry.Bytes, entry.Name)
 	}
 	fmt.Fprintf(stdout, "\nSHA256SUMS written; %d artifacts\n", len(artifacts))
-	fmt.Fprintf(stdout, "next: attach %s/* to the %s release, and push the tag\n", directory, *version)
+	fmt.Fprintf(stdout, "next: attach %s/* to the %s release, and push the tag\n", *out+"/"+*version, *version)
 	return nil
+}
+
+// archiveName is the one asset that carries binaries for an architecture.
+func archiveName(version, arch string) string {
+	return fmt.Sprintf("termit_%s_linux_%s.tar.gz", version, arch)
+}
+
+// packedFile is one archive member and the mode it must have on the host that unpacks it.
+type packedFile struct {
+	name string
+	mode os.FileMode
+}
+
+// writeArchive packs one architecture's staging directory into the asset an operator downloads. Sorted
+// names, fixed headers and no timestamp: the same build produces the same bytes, so a digest that
+// changes without a code change is a fact worth noticing rather than noise.
+func writeArchive(directory, target string, packed []packedFile) error {
+	sort.Slice(packed, func(i, j int) bool { return packed[i].name < packed[j].name })
+	file, err := os.Create(target) // #nosec G304 -- the path was built here, not taken from input.
+	if err != nil {
+		return fmt.Errorf("create %s: %w", target, err)
+	}
+	defer func() { _ = file.Close() }()
+	compressed, err := gzip.NewWriterLevel(file, gzip.BestCompression)
+	if err != nil {
+		return fmt.Errorf("compress %s: %w", target, err)
+	}
+	archive := tar.NewWriter(compressed)
+	for _, entry := range packed {
+		source := filepath.Join(directory, entry.name)
+		info, err := os.Stat(source)
+		if err != nil {
+			return fmt.Errorf("stat %s: %w", source, err)
+		}
+		header := &tar.Header{
+			Name: entry.name, Mode: int64(entry.mode.Perm()), Size: info.Size(),
+			Typeflag: tar.TypeReg, Format: tar.FormatUSTAR,
+		}
+		if err := archive.WriteHeader(header); err != nil {
+			return fmt.Errorf("write the header of %s: %w", entry.name, err)
+		}
+		in, err := os.Open(source) // #nosec G304 -- a file in our own staging directory.
+		if err != nil {
+			return fmt.Errorf("open %s: %w", source, err)
+		}
+		if _, err := io.Copy(archive, in); err != nil {
+			_ = in.Close()
+			return fmt.Errorf("pack %s: %w", entry.name, err)
+		}
+		if err := in.Close(); err != nil {
+			return fmt.Errorf("close %s: %w", source, err)
+		}
+	}
+	if err := archive.Close(); err != nil {
+		return fmt.Errorf("finish %s: %w", target, err)
+	}
+	if err := compressed.Close(); err != nil {
+		return fmt.Errorf("compress %s: %w", target, err)
+	}
+	return file.Close()
 }
 
 // writeNotes prints the release body: the changelog section for one version, or — when the release
