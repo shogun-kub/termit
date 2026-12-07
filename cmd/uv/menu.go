@@ -505,7 +505,7 @@ func (a *application) planWarpTransport(ui *termui.UI) ([][]string, error) {
 	// node with WARP down until the next change.
 	for i, transport := range transports {
 		if choice == fmt.Sprint(i+1) {
-			sure, err := ui.Confirm(transport+": "+tr.T(i18n.PromptWarpTransport), false)
+			sure, err := ui.Confirm(tr.Tf(i18n.PromptWarpTransport, transport), false)
 			if err != nil {
 				return nil, err
 			}

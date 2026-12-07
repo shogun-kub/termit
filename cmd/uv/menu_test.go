@@ -675,7 +675,7 @@ func TestMenuSpeaksTheConfiguredLanguage(t *testing.T) {
 			t.Fatalf("exit = %d", code)
 		}
 		rendered := out.String()
-		if !strings.Contains(rendered, "Termit — узел") {
+		if !strings.Contains(strings.ReplaceAll(rendered, "\u00a0", " "), "Termit — узел") {
 			t.Errorf("the menu title is not Russian:\n%s", rendered)
 		}
 		if !strings.Contains(rendered, "Состояние") {

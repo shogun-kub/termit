@@ -566,7 +566,7 @@ func TestServerMenuSpeaksTheConfiguredLanguage(t *testing.T) {
 			if code := m.loop(); code != exitOK {
 				t.Fatalf("exit = %d", code)
 			}
-			if !strings.Contains(out.String(), tc.want) {
+			if !strings.Contains(strings.ReplaceAll(out.String(), "\u00a0", " "), tc.want) {
 				t.Errorf("the menu does not say %q:\n%s", tc.want, out.String())
 			}
 		})
