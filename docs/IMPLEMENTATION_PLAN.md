@@ -3092,6 +3092,33 @@ operator disabled is the exception, because the operator disabled the node and n
 real, the 404 is marked benign at the source, and the client is left alone. That is the trade a node
 already makes with a wrong `proxy path`, the ban is bounded, and a fresh link is the fix.
 
+#### 5.2.8 The 0.8.0 lab pass
+
+**2026-12-07.** `v0.8.0` was tagged on `3ccadf9`, the merge of `release/v0.8.0` into `main`, and published
+as a pre-release. All four lab machines then took it from the published artifacts, not from a local build:
+`mn.sh --version v0.8.0` on the server (archive verified against the release's `SHA256SUMS`), `uv.sh
+--version v0.8.0` on `termit-uv1` as an upgrade over a dev build with the identity kept, and a clean
+install on `termit-uv2` and `termit-uv3` (`uninstall --purge`, then the same script with an invite). Every
+host reports `v0.8.0 (commit 3ccadf9)`.
+
+What the mesh did: three nodes active, each with two peers and four clients after one agent cycle; the
+subscription rendered as three `vless://` links, one per node, and a sing-box profile that carried two
+hysteria2 outbounds once `uv2` took `init --hysteria`; `uv check now` returned `check_ok` on all three; all
+three reported `warp ok via 104.28.222.16` on hosts without `/dev/net/tun`, which is the in-core transport
+doing what it was chosen for; the client page on `uv1` showed «Прокси-сеть (2)» with all three names.
+
+The surfaces this release introduced, on the published build: the server's refusal log wrote a line per
+refused request from a remote source and skipped loopback by design, with `/sub/` redacted; rotating
+`uv3`'s subscription twice left the first link at `404` and the second at `200`; a blocked node's link
+still answered `200`, which is the documented exception, because the operator disabled the node and not
+its users, and the reason the 404 for a pending or removed node is marked benign; a node whose token was
+rotated picked the new URL up at the next cycle and rebuilt its page from it.
+
+Not proved here: the ban ladder itself. `inet termit_mn` belongs to the firewall command, so the ladder
+needs `firewall on` on the host, and this pass left the host firewall as installed. The production pass
+that flips `prerelease` and moves `latest` is still outstanding; `docs/RELEASE.md` §5 says what it must
+show and §3 says why the flip waits for it.
+
 ### 5.3 Parked
 
 Understood, wanted, and out of every release's scope: each is waiting for a user or for something outside
