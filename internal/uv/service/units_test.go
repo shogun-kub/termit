@@ -3,13 +3,14 @@ package service_test
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/shogun-kub/termit/internal/uv/service"
 )
 
 func TestXrayUnit(t *testing.T) {
 	t.Parallel()
-	unit, err := service.Xray("/usr/lib/termit/bin/xray", "/etc/termit/uv/xray.json")
+	unit, err := service.Xray("/usr/lib/termit/bin/xray", "/etc/termit/uv/xray.json", 0)
 	if err != nil {
 		t.Fatalf("Xray: %v", err)
 	}
@@ -41,6 +42,26 @@ func TestXrayUnit(t *testing.T) {
 	}
 }
 
+// TestXrayUnitRestartsOnSchedule: the WireGuard tunnel lives inside the core, so the core's unit is what
+// carries the schedule; without the key it must not restart the proxy on its own.
+func TestXrayUnitRestartsOnSchedule(t *testing.T) {
+	t.Parallel()
+	unit, err := service.Xray("/usr/lib/termit/bin/xray", "/etc/termit/uv/xray.json", 6*time.Hour)
+	if err != nil {
+		t.Fatalf("Xray: %v", err)
+	}
+	if !strings.Contains(string(unit), "RuntimeMaxSec=6h") {
+		t.Error("the core unit does not restart the tunnel on schedule")
+	}
+	plain, err := service.Xray("/usr/lib/termit/bin/xray", "/etc/termit/uv/xray.json", 0)
+	if err != nil {
+		t.Fatalf("Xray: %v", err)
+	}
+	if strings.Contains(string(plain), "RuntimeMaxSec=") {
+		t.Error("the core restarts without being asked to")
+	}
+}
+
 func TestXrayUnitRefusesRelativePaths(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct{ binary, config string }{
@@ -48,7 +69,7 @@ func TestXrayUnitRefusesRelativePaths(t *testing.T) {
 		{"/usr/lib/termit/bin/xray", "xray.json"},
 		{"", ""},
 	} {
-		if _, err := service.Xray(tc.binary, tc.config); err == nil {
+		if _, err := service.Xray(tc.binary, tc.config, 0); err == nil {
 			t.Errorf("Xray(%q, %q) accepted a relative path", tc.binary, tc.config)
 		}
 	}
@@ -167,7 +188,7 @@ func TestRenewTimer(t *testing.T) {
 // back by itself; systemctl stop is still a stop, restart policy does not override it.
 func TestLongRunningUnitsRestartAfterACleanExit(t *testing.T) {
 	t.Parallel()
-	xray, err := service.Xray("/usr/lib/termit/bin/xray", "/etc/termit/uv/xray.json")
+	xray, err := service.Xray("/usr/lib/termit/bin/xray", "/etc/termit/uv/xray.json", 0)
 	if err != nil {
 		t.Fatalf("Xray: %v", err)
 	}
@@ -232,13 +253,13 @@ func TestHysteriaUnit(t *testing.T) {
 // listens on has to be the one the core was told, or every proxied flow hits a closed port.
 func TestUsqueUnit(t *testing.T) {
 	t.Parallel()
-	unit, err := service.Usque("/usr/lib/termit/bin/usque", "/etc/termit/uv/usque.json", "127.0.0.1:40001")
+	unit, err := service.Usque("/usr/lib/termit/bin/usque", "/etc/termit/uv/usque.json", "127.0.0.1:40001", 0)
 	if err != nil {
 		t.Fatalf("Usque: %v", err)
 	}
 	text := string(unit)
 	for _, want := range []string{
-		"ExecStart=/usr/lib/termit/bin/usque socks -b 127.0.0.1 -p 40001 -c /etc/termit/uv/usque.json",
+		"ExecStart=/usr/lib/termit/bin/usque socks -b 127.0.0.1 -p 40001 -c /etc/termit/uv/usque.json --always-reconnect",
 		"User=termit-usque",
 		"Restart=always",
 		"MemoryMax=256M",
@@ -257,10 +278,38 @@ func TestUsqueUnit(t *testing.T) {
 	if strings.Contains(text, "ReadWritePaths=") {
 		t.Error("the sidecar unit asks for a writable path; it writes nothing")
 	}
-	if _, err := service.Usque("usque", "/etc/termit/uv/usque.json", ""); err == nil {
+	if _, err := service.Usque("usque", "/etc/termit/uv/usque.json", "", 0); err == nil {
 		t.Error("Usque accepted a relative binary path")
 	}
-	if _, err := service.Usque("/usr/lib/termit/bin/usque", "/etc/termit/uv/usque.json", "nonsense"); err == nil {
+	if _, err := service.Usque("/usr/lib/termit/bin/usque", "/etc/termit/uv/usque.json", "nonsense", 0); err == nil {
 		t.Error("Usque accepted a socks address without a port")
+	}
+}
+
+// TestUsqueUnitRestartsOnSchedule: a sidecar that has run for hours carries a stale MASQUE connection
+// to Cloudflare, and the first request after an idle period pays seconds for it. RuntimeMaxSec stops it
+// and Restart=always starts the replacement; without the key the unit must not carry the limit.
+func TestUsqueUnitRestartsOnSchedule(t *testing.T) {
+	t.Parallel()
+	unit, err := service.Usque("/usr/lib/termit/bin/usque", "/etc/termit/uv/usque.json", "", 6*time.Hour)
+	if err != nil {
+		t.Fatalf("Usque: %v", err)
+	}
+	if !strings.Contains(string(unit), "RuntimeMaxSec=6h") {
+		t.Error("the unit does not restart the sidecar on schedule")
+	}
+	minutes, err := service.Usque("/usr/lib/termit/bin/usque", "/etc/termit/uv/usque.json", "", 90*time.Minute)
+	if err != nil {
+		t.Fatalf("Usque: %v", err)
+	}
+	if !strings.Contains(string(minutes), "RuntimeMaxSec=90min") {
+		t.Error("a minute-granular interval is not rendered in the unit")
+	}
+	plain, err := service.Usque("/usr/lib/termit/bin/usque", "/etc/termit/uv/usque.json", "", 0)
+	if err != nil {
+		t.Fatalf("Usque: %v", err)
+	}
+	if strings.Contains(string(plain), "RuntimeMaxSec=") {
+		t.Error("the unit restarts the sidecar without being asked to")
 	}
 }

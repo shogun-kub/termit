@@ -7,6 +7,8 @@ package config
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -27,6 +29,7 @@ import (
 	"github.com/shogun-kub/termit/internal/harden"
 	"github.com/shogun-kub/termit/internal/i18n"
 	"github.com/shogun-kub/termit/internal/proto"
+	"github.com/shogun-kub/termit/internal/version"
 )
 
 // DefaultHappFragment is what a fresh server writes into subscription.happ_fragment.
@@ -69,6 +72,10 @@ type Config struct {
 	DataDir       string `yaml:"data_dir"`
 	DBPath        string `yaml:"db_path"`
 	MasterKeyFile string `yaml:"master_key_file"`
+	// MinAgentVersion is the oldest node build this mesh still supports, such as v0.7.0; empty means no
+	// floor. It is handed to every node in its sync answer, which reports that it is below it. Nothing
+	// is refused: a refusal keyed on the server's word can strand a node that is working.
+	MinAgentVersion string `yaml:"min_agent_version,omitempty"`
 	// TrustedProxies are the addresses (an IP, or a CIDR block) of reverse proxies in front of this
 	// server. A connection from one of them has its version-1 PROXY protocol header read and removed,
 	// so the recorded client address — and with it the enrollment DNS proof and the rate-limit key —
@@ -87,6 +94,179 @@ type Config struct {
 	// Security is the opt-in host table, the ban engine and the blocklist: the same block a node has,
 	// minus the options that are about a proxy core. The server has its own table name and ports.
 	Security harden.Config `yaml:"security"`
+	// Mesh is this server's place in a mesh of management servers: the peers it replicates with. Empty
+	// is a single-server mesh, which is every install until an operator adds a peer.
+	Mesh Mesh `yaml:"mesh"`
+}
+
+// Mesh is replication with other management servers (docs/IMPLEMENTATION_PLAN.md §5.2.1).
+type Mesh struct {
+	// Peers are the servers this one pulls from. A peer's url carries its API prefix, the same way a
+	// node's mn.url does, because the replication endpoints live under it.
+	Peers []Peer `yaml:"peers,omitempty"`
+	// PullEvery is how often a peer's journal is read. Nil means DefaultMeshPull.
+	PullEvery *PollInterval `yaml:"pull_every"`
+	// LagMax is how many journal entries a replica may be behind and still take a handoff of a node;
+	// beyond it the operator has to say --force. Zero means DefaultMeshLagMax.
+	LagMax int `yaml:"lag_max"`
+}
+
+// Peer is one other management server in the mesh.
+type Peer struct {
+	// Name labels the peer in logs and status. It is the operator's, not the protocol's: the journal is
+	// keyed by the peer's mesh id, which the first answered call teaches this server.
+	Name string `yaml:"name"`
+	// URL is the peer's base address including its API prefix, e.g. https://mn2.example.com/34xpus3fnghw.
+	URL string `yaml:"url"`
+	// LeafSHA256 pins the peer's TLS leaf certificate (hex, colons allowed). Empty means the system's
+	// roots decide, which is what a mesh behind a real CA wants.
+	LeafSHA256 string `yaml:"leaf_sha256,omitempty"`
+}
+
+// Vantage names the peer that acts as a second observer and the nodes it is asked about. The list of
+// domains is explicit on purpose: an automatic "delegate my own domain" rule would hard-code a topology,
+// and a delegation made by accident hands a peer the credential to a node it does not own.
+type Vantage struct {
+	// Peer names an entry under mesh.peers; its URL, pin and credential are that peer's.
+	Peer string `yaml:"peer"`
+	// Domains are the nodes this vantage is asked about. Empty delegates nothing.
+	Domains []string `yaml:"domains,omitempty"`
+}
+
+// Valid reports whether the delegation names a peer and at least one domain.
+func (v *Vantage) Valid() bool { return v != nil && v.Peer != "" && len(v.Domains) > 0 }
+
+// Covers reports whether a node with this domain is delegated to the vantage.
+func (v *Vantage) Covers(domain string) bool {
+	for _, candidate := range v.Domains {
+		if strings.EqualFold(candidate, domain) {
+			return true
+		}
+	}
+	return false
+}
+
+// Replication defaults: a journal read every five minutes is fast enough for a state change to reach the
+// other half of a mesh within one polling period, and 500 events is a comfortable handoff margin for a
+// registry of this size.
+const (
+	DefaultMeshPull   = 5 * time.Minute
+	DefaultMeshLagMax = 500
+)
+
+// PullEveryInterval is how often a peer's journal is read, with the default applied.
+func (m Mesh) PullEveryInterval() time.Duration {
+	if m.PullEvery == nil || time.Duration(*m.PullEvery) <= 0 {
+		return DefaultMeshPull
+	}
+	return time.Duration(*m.PullEvery)
+}
+
+// LagLimit is how far behind a replica may be and still take a handoff, with the default applied.
+func (m Mesh) LagLimit() int {
+	if m.LagMax <= 0 {
+		return DefaultMeshLagMax
+	}
+	return m.LagMax
+}
+
+// validateVantage checks the delegation: it names a peer that exists and the domains it is asked about.
+// A delegation to a peer nobody configured would silently do nothing, and a domain that is not one would
+// hand the peer a target the prober cannot dial.
+func (p Prober) validateVantage(mesh Mesh) []error {
+	v := p.Vantage
+	if v == nil {
+		return nil
+	}
+	var problems []error
+	known := false
+	for _, peer := range mesh.Peers {
+		if strings.EqualFold(peer.Name, v.Peer) {
+			known = true
+			break
+		}
+	}
+	switch {
+	case v.Peer == "":
+		problems = append(problems, errors.New("prober.vantage.peer is empty"))
+	case !known:
+		problems = append(problems, fmt.Errorf("prober.vantage.peer %q is not in mesh.peers", v.Peer))
+	}
+	if len(v.Domains) == 0 {
+		problems = append(problems, errors.New("prober.vantage.domains is empty; list the nodes to delegate or drop the block"))
+	}
+	for _, domain := range v.Domains {
+		if err := validateDomain(domain); err != nil {
+			problems = append(problems, fmt.Errorf("prober.vantage.domains: %w", err))
+		}
+	}
+	return problems
+}
+
+// validate checks the mesh block: a peer needs a name a log line can use, a URL the puller can append to,
+// and a pin that is hex if it is there at all. A repeated name is refused because the peer's learned mesh
+// id is stored under it — two peers under one name would overwrite each other's cursor.
+func (m Mesh) validate() []error {
+	var problems []error
+	seen := map[string]bool{}
+	for i, peer := range m.Peers {
+		where := fmt.Sprintf("mesh.peers[%d]", i)
+		switch {
+		case peer.Name == "":
+			problems = append(problems, fmt.Errorf("%s: name is empty", where))
+		case seen[peer.Name]:
+			problems = append(problems, fmt.Errorf("%s: name %q is used twice", where, peer.Name))
+		}
+		seen[peer.Name] = true
+		if err := validatePeerURL(peer.URL); err != nil {
+			problems = append(problems, fmt.Errorf("%s: %w", where, err))
+		}
+		if peer.LeafSHA256 != "" {
+			if _, err := ParsePin(peer.LeafSHA256); err != nil {
+				problems = append(problems, fmt.Errorf("%s: %w", where, err))
+			}
+		}
+	}
+	if m.LagMax < 0 {
+		problems = append(problems, errors.New("mesh.lag_max cannot be negative"))
+	}
+	return problems
+}
+
+// ParsePin reads a leaf fingerprint the way an operator copies it: "sha256:01:23:…", bare hex, or any mix
+// of the two spellings openssl prints.
+func ParsePin(raw string) ([]byte, error) {
+	clean := strings.TrimPrefix(strings.ReplaceAll(raw, ":", ""), "sha256")
+	pin, err := hex.DecodeString(clean)
+	if err != nil {
+		return nil, fmt.Errorf("leaf_sha256 %q is not hex: %w", raw, err)
+	}
+	if len(pin) != sha256.Size {
+		return nil, fmt.Errorf("leaf_sha256 %q is %d bytes, want %d", raw, len(pin), sha256.Size)
+	}
+	return pin, nil
+}
+
+// validatePeerURL keeps the puller away from an address it would have to guess about: no scheme, a query
+// or a fragment means the operator meant something other than "the peer's base address".
+func validatePeerURL(raw string) error {
+	if raw == "" {
+		return errors.New("url is empty")
+	}
+	u, err := url.Parse(raw)
+	if err != nil {
+		return fmt.Errorf("url %q: %w", raw, err)
+	}
+	if u.Scheme != "https" && u.Scheme != "http" {
+		return fmt.Errorf("url %q must start with https:// (http:// is for a lab only)", raw)
+	}
+	if u.Host == "" {
+		return fmt.Errorf("url %q has no host", raw)
+	}
+	if u.RawQuery != "" || u.Fragment != "" {
+		return fmt.Errorf("url %q must not carry a query or a fragment", raw)
+	}
+	return nil
 }
 
 // Subscription is what the sing-box profile at /sub/<token>/json asks of the client beyond the peer
@@ -130,6 +310,10 @@ type Prober struct {
 	XrayBinary string `yaml:"xray_binary"`
 	// URL is fetched through each tunnel to prove the tunnel carries traffic.
 	URL string `yaml:"url"`
+	// Vantage asks a peer on another network what it sees, for the domains listed, and folds that
+	// answer into this server's own verdict. Nil means every node is judged from here alone, which
+	// is what a single-server mesh does (docs/IMPLEMENTATION_PLAN.md §5.2.4).
+	Vantage *Vantage `yaml:"vantage,omitempty"`
 	// CAFile is a PEM bundle the prober trusts instead of the system roots.
 	CAFile string `yaml:"ca_file"`
 }
@@ -307,6 +491,12 @@ func (c *Config) Validate() error {
 	if _, _, err := net.SplitHostPort(c.ACME.ChallengeListen); err != nil {
 		problems = append(problems, fmt.Errorf("acme.challenge_listen %q is not host:port: %w", c.ACME.ChallengeListen, err))
 	}
+	if c.MinAgentVersion != "" && !version.Release.MatchString(c.MinAgentVersion) {
+		// A floor nobody can order against is worse than none: every node would read "cannot compare"
+		// and the operator would believe a rule is in force.
+		problems = append(problems, fmt.Errorf("min_agent_version %q is not a release; name one as vX.Y.Z",
+			c.MinAgentVersion))
+	}
 	switch c.Enrollment.Mode {
 	case ModeInvite, ModeInviteApproval, ModeOpen:
 	default:
@@ -328,6 +518,8 @@ func (c *Config) Validate() error {
 	if c.Policy.MeshPoll != nil && time.Duration(*c.Policy.MeshPoll) < 0 {
 		problems = append(problems, errors.New("policy.mesh_poll cannot be negative; 0 turns the poll off"))
 	}
+	problems = append(problems, c.Mesh.validate()...)
+	problems = append(problems, c.Prober.validateVantage(c.Mesh)...)
 	if c.Enrollment.Attempts < 1 {
 		problems = append(problems, errors.New("enrollment.attempts must be at least 1"))
 	}
@@ -542,3 +734,7 @@ func validateDomain(domain string) error {
 func (c *Config) FirewallPath() string  { return path.Join(c.DataDir, "firewall.json") }
 func (c *Config) BansPath() string      { return path.Join(c.DataDir, "bans.json") }
 func (c *Config) BlocklistPath() string { return path.Join(c.DataDir, "blocklist.txt") }
+
+// FailuresPath is where the server writes every refused request for the ban engine. It is the server's
+// answer to a node's nginx access log, and it lives beside the other security files.
+func (c *Config) FailuresPath() string { return path.Join(c.DataDir, "failures.log") }

@@ -6,8 +6,10 @@ The management server is the one box that keeps the mesh honest: it holds the me
 every node from the outside, and serves each owner a subscription. It never carries your traffic.
 
 You need: a Debian 13 box (2 vCPU, 2 GB RAM, 10 GB disk), root, a DNS name pointing at it, and ports
-80 and 443 free. One server is enough for a group of up to a few dozen nodes; there is no clustering,
-and there does not need to be — if it is down, existing connections keep working.
+80 and 443 free. One server is enough for a group of up to a few dozen nodes, and if it is down, existing
+connections keep working. A second one can hold a copy of the registry and answer nodes whose home is
+down — see [A second server](#a-second-server). That is replication, not clustering: every node still has
+one home.
 
 If you would rather pick from a list than remember flags, run `termit-mn` with no arguments on the server:
 that is [the interactive menu](menu.md).
@@ -25,11 +27,12 @@ wget -q https://github.com/shogun-kub/termit/releases/latest/download/mn.sh
 sh mn.sh --domain mn.example.com --email you@example.com --admin-token-out /etc/termit/mn/admin.token
 ```
 
-`--version v0.4.1` installs that release instead of the newest; `--base-url` points the script at a
-mirror, a `file://` URL or a local directory (where `--version` is required, because a mirror cannot
-answer "newest"). Re-running the script is the upgrade, and it needs no flags: the domain is read from the
-installed configuration, the newest release is resolved again, and the service is restarted. `--mode` is
-passed through to `init`:
+`--version vX.Y.Z` installs that release instead of the newest (`vX.Y.Z` is a release tag —
+`v0.7.0`, for example); `--base-url` points the script at a mirror, a `file://` URL or a local
+directory (where `--version` is required, because a mirror cannot answer "newest"). Re-running the
+script is the upgrade, and it needs no flags: the domain is read from the installed configuration,
+the newest release is resolved again, and the service is restarted. `--mode` is passed through to
+`init`:
 
 | Mode | What happens when a node enrols |
 |---|---|
@@ -43,8 +46,8 @@ the command ends by saying so: the running server keeps the old rule until `syst
 `termit-mn invite policy` without `--mode` prints the rule in force.
 
 Upgrading the server itself is `termit-mn update`: without a flag it asks GitHub for the newest published
-release and says whether this build is behind. `--apply` downloads it, checks the digest against the
-release's `SHA256SUMS`, keeps the previous binary as `termit-mn.prev`, restarts the unit and puts the old
+release and says whether this build is behind. `--apply` downloads the release archive, checks it against
+the release's `SHA256SUMS`, takes the binary out of it, keeps the previous binary as `termit-mn.prev`, restarts the unit and puts the old
 binary back if that restart fails. It is deliberately absent from `status` — the server answers questions
 about the mesh, and a check that reached GitHub on every status call would be its only network dependency
 besides its own nodes. `--release-base` points it at a mirror.
@@ -58,7 +61,7 @@ listen:       :443
 api prefix:   /6rfjdqfn5nno
 masking site: portal (what a prober gets for every path the API does not claim)
 config:       /etc/termit/mn/config.yaml
-database:     /var/lib/termit/mn/termit.db (schema 6)
+database:     /var/lib/termit/mn/termit.db (schema 9)
 master key:   /etc/termit/mn/master.key (generated now)
 
 admin token (shown once, store it now):
@@ -169,12 +172,14 @@ server:   mn.example.com
 listen:   :443
 api:      /6rfjdqfn5nno
 decoy:    portal
-version:  termit-mn v0.4.1 (commit …, built …, api 1, profile v1)
+version:  termit-mn vX.Y.Z (commit …, built …, api 1, profile v1)
 uptime:   3h12m (started 2026-11-10 11:18)
-database: /var/lib/termit/mn/termit.db (412.0 KiB, schema 6)
+database: /var/lib/termit/mn/termit.db (412.0 KiB, schema 9)
 prober:   ready (/usr/local/lib/termit/xray)
 queue:    0 due, next 2026-11-11 12:34 UTC
 cert:     2027-02-08T12:06:44Z (in 89 days)
+mesh:     mn_6f3c0a5e1b2d4c8f (master key: yes, epoch 2)
+  peer mn2      https://mn2.example.com/6rfjdqfn5nno — up to date (41 entries)
 nodes:    3 (3 active)
 check:    every 24h, times below are UTC
 
@@ -219,7 +224,7 @@ for: node-a for Anna
 | Goal | Command |
 |---|---|
 | list nodes | `termit-mn uv list` |
-| inspect one node | `termit-mn uv show node1.example.com` — state, history, last probe and self-check |
+| inspect one node | `termit-mn uv show node1.example.com` — state, history, last probe and self-check, and where its traffic actually leaves from |
 | admit a pending node | `termit-mn uv approve node1.example.com` |
 | reject a pending node | `termit-mn uv reject node1.example.com` |
 | block a node yourself | `termit-mn uv block node1.example.com --reason "abuse report"` |
@@ -249,6 +254,41 @@ the server, timeout — is `unknown` and changes nothing. That is why a node can
 
 `block` and `unblock` are your word against the prober's: a passing check does not undo your block,
 which is what keeps a flapping check from flapping the mesh.
+
+### What `uv show` says about egress
+
+The server does not take the node's word for its egress, and it does not guess: it fetches Cloudflare's
+trace through the node's own tunnel on every probe cycle and records the address the request arrived from
+and whether WARP carried it. `uv show` prints that beside what the node says its configuration asks for:
+
+```
+egress:  warp via 104.28.1.2 (measured 2026-11-28T12:00:00Z)
+egress:  direct via 203.0.113.9 (measured 2026-11-28T12:00:00Z), but the node is configured for warp
+```
+
+The second line is the state worth acting on: the tunnel is down and fail-open sent the traffic out
+directly, so the address the owner wanted to hide is exposed. A node that was never measured prints no
+egress line at all — unknown is not direct. The target is Cloudflare's trace endpoint, fixed in the
+prober: with `warp.mode: selected` the answer is about that domain, not about every domain a client
+reaches.
+
+### When this server cannot see a node
+
+A check that times out is a verdict: the node is blocked after the grace cycles, even when the broken part
+is the path from here. One named peer can be asked what it sees instead:
+
+```yaml
+prober:
+  vantage:
+    peer: mn2                       # a name from mesh.peers
+    domains: [node1.example.com]    # the nodes it is asked about
+```
+
+The peer answers with what its own prober saw and when; this server asks only after its own attempts fail,
+and an `ok` from there overrules the local failure. `uv show` then prints `last probe: … ok via mn2`, so
+the verdict is not mistaken for one this server produced. A peer that does not answer changes nothing, and
+so does an answer from an old cycle. The list of domains is explicit because the peer is given the ability
+to connect to a node it does not own; the credential is the mesh one replication already carries.
 
 ## Subscriptions
 
@@ -285,6 +325,32 @@ Restore is an offline operation: stop `termit-mn`, restore, start it. A restored
 useful with the same master key — if you have the database but not the key, the nodes will have to
 re-enrol.
 
+## A second server
+
+A second `termit-mn` can hold a copy of the registry, so a node whose home is down is still answered: it
+gets the last state the home published, marked read-only, and its report is queued until the home returns.
+This is not clustering and not a load balancer: every node has exactly one home, and only that home writes
+its row.
+
+1. **Give both servers the same master key**, once, out of band: the key file of the first copied to the
+   second, `0600`. A host that holds the key can derive every node's credentials, so it belongs on a host
+   you would let take over. `serve` also reads `TERMIT_MN_MASTER`, so a standby can be handed its key
+   without writing it to disk, and `termit-mn status` prints which source this process used.
+2. **Name the other server on each side** in `config.yaml`: `mesh.peers` with a name, a base URL that
+   carries the peer's API prefix, and an optional `leaf_sha256` pin, plus `pull_every` and `lag_max`. Then
+   restart both. Each pulls the other every `pull_every`; the first pull takes a snapshot of the whole
+   registry.
+3. **Read `mesh:` in `termit-mn status`**: this server's id, the epoch, and per peer whether it answered
+   and how far behind it is.
+
+Moving a node between the two is explicit: `termit-mn home handoff --uv <id|domain> --to <peer>` gives it
+a new agent key and one more home term, and prints the two commands the node runs. A home that never comes
+back is `termit-mn home adopt --from <peer>`, which refuses while the old home answers; nodes enrolled
+after this server's last pull are unknown here and have to enroll again. `termit-mn epoch rotate`
+re-derives every pair credential, and refuses unless every configured peer answers.
+
+The whole runbook — the key, the name, the failure cases — is [`OPERATIONS.md`](../OPERATIONS.md) §3.4.
+
 ## Monitoring
 
 `/metrics` is available on loopback only, in Prometheus format, and never names a node:
@@ -295,12 +361,15 @@ termit_mn_nodes{state="active"} 3
 termit_mn_check_queue_due 0
 termit_mn_prober_up 1
 termit_mn_checks_total{result="ok"} 42
+termit_mn_probe_vantage_total{vantage="mn2"} 7
 termit_mn_certificate_expiry_timestamp_seconds 1801439850
 ```
 
 Alert on: `up` missing, `certificate_expiry_timestamp_seconds` under a week away, `check_queue_due`
 growing, `prober_up 0`, and a rising `checks_total{result="failed"}`. Node-level detail stays in
-`termit-mn uv show` and the logs — the endpoint deliberately has no inventory.
+`termit-mn uv show` and the logs — the endpoint deliberately has no inventory. `termit_mn_probe_vantage_total`
+appears only when a peer answered (see [A second vantage](../OPERATIONS.md) §5.1), so its absence on a
+server that delegates means the peer is saying nothing.
 
 Logs go to the journal, structured, with node identifiers and never with credentials:
 
@@ -317,6 +386,10 @@ journalctl -u termit-mn -f
 | `termit-mn invite create\|list\|revoke\|policy` | manage invite codes, and the enrollment rule a new node meets |
 | `termit-mn uv list\|show\|approve\|reject\|block\|unblock\|rm\|forget\|reissue\|agentkey` | manage nodes |
 | `termit-mn check now <node>\|--all` | run health checks immediately |
+| `termit-mn home handoff --uv <node> --to <peer>` | move one node to another server: new agent key, one more home term, the two commands for the node |
+| `termit-mn home adopt --from <peer> [--uv <node>]` | take over the nodes of a home that is gone; refuses while it answers |
+| `termit-mn epoch rotate` | re-derive every pair credential in the mesh; refuses unless every configured peer answers |
+| `termit-mn uv forget --force <node>` | drop this server's copy of a row another server homes; nothing is journaled |
 | `termit-mn policy show\|set` | read or change scheduler thresholds |
 | `termit-mn sub rotate <node>` | issue a new subscription token |
 | `termit-mn admin rotate` | replace the admin token you authenticated with; `--token-out FILE` writes it |
@@ -325,6 +398,7 @@ journalctl -u termit-mn -f
 | `termit-mn update` | install the newest published release; `--check` (the default) reports, `--apply` replaces the binary and restarts the unit |
 | `termit-mn firewall` | the server's own table: `status`, `on`, `off`, `confirm`, `refresh`, `restore` |
 | `termit-mn bans`, `termit-mn guard` | the ban engine on the server |
+| `termit-mn completion` | write a bash or zsh completion script for the commands above and their flags |
 | `termit-mn version` | build and protocol version |
 
 Admin commands talk to the running server over a unix socket (`/run/termit/mn/admin.sock`) and
@@ -339,8 +413,9 @@ name and ports: [Hardening a node](hardening.md) is the page for it.
 - **Never edit the database by hand.** It is the registry; admin commands are the interface.
 - **Back up the master key with the database, and keep both encrypted.** Nothing can be recovered
   without the key.
-- **Run one server.** Two instances on one database corrupt it, and the second one cannot issue
-  certificates for the same name anyway.
+- **One server per database.** Two instances on one database corrupt it, and the second cannot issue
+  certificates for the same name anyway. A second *server* is a replica on its own database, see
+  [A second server](#a-second-server).
 - **Keep `termit-mn status`' prober line green.** A dead prober is not a broken mesh, but it is a blind one.
 - **Protect the admin token like the master key.** It is created by `termit-mn init` and stored hashed;
   `termit-mn admin rotate` replaces it, and the old one stops working immediately. Keep it in a file with

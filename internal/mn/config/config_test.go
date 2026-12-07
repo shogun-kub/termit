@@ -121,6 +121,88 @@ func TestValidateCollectsProblems(t *testing.T) {
 	}
 }
 
+// A mesh block is what an operator writes by hand while the mesh is new, so each mistake is refused where
+// it is written: a name a log line cannot use, a URL the puller would have to guess about, a pin that is
+// not a hash, and two peers under one name (their learned mesh ids would share one cursor).
+func TestMeshPeersAreValidated(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name string
+		peer config.Peer
+		want string
+	}{
+		{name: "good", peer: config.Peer{Name: "mn2", URL: "https://mn2.example.com/p9x"}},
+		{name: "loopback", peer: config.Peer{Name: "mn2", URL: "http://127.0.0.1:8080/p9x"}},
+		{name: "pinned",
+			peer: config.Peer{Name: "mn2", URL: "https://mn2.example.com/p9x", LeafSHA256: "sha256:00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff"}},
+		{name: "no name", peer: config.Peer{URL: "https://mn2.example.com/p9x"}, want: "name is empty"},
+		{name: "no url", peer: config.Peer{Name: "mn2"}, want: "url is empty"},
+		{name: "shorthand", peer: config.Peer{Name: "mn2", URL: "mn2.example.com/p9x"}, want: "https://"},
+		{name: "query", peer: config.Peer{Name: "mn2", URL: "https://mn2.example.com/p9x?x=1"}, want: "query"},
+		{name: "bad pin", peer: config.Peer{Name: "mn2", URL: "https://mn2.example.com/p9x", LeafSHA256: "zz"}, want: "not hex"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			cfg := config.Default()
+			cfg.Domain = "mn.example.com"
+			cfg.Mesh.Peers = []config.Peer{tc.peer}
+			err := cfg.Validate()
+			switch {
+			case tc.want == "" && err != nil:
+				t.Fatalf("Validate refused a sound peer: %v", err)
+			case tc.want != "" && err == nil:
+				t.Fatalf("Validate accepted %+v, want %q", tc.peer, tc.want)
+			case tc.want != "" && !strings.Contains(err.Error(), tc.want):
+				t.Fatalf("Validate said %q, want it to mention %q", err, tc.want)
+			}
+		})
+	}
+}
+
+func TestTwoPeersCannotShareAName(t *testing.T) {
+	t.Parallel()
+	cfg := config.Default()
+	cfg.Domain = "mn.example.com"
+	cfg.Mesh.Peers = []config.Peer{
+		{Name: "mn2", URL: "https://mn2.example.com/p9x"},
+		{Name: "mn2", URL: "https://mn3.example.com/p9x"},
+	}
+	err := cfg.Validate()
+	if err == nil || !strings.Contains(err.Error(), "used twice") {
+		t.Fatalf("Validate = %v, want it to refuse the repeated name", err)
+	}
+}
+
+// The floor is declared, never enforced, and a value nothing can be ordered against is refused where it
+// is written: every node would otherwise read "cannot compare" and the operator would believe a rule is
+// in force.
+func TestMinAgentVersionMustBeARelease(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		value string
+		want  string
+	}{
+		{value: "", want: ""},
+		{value: "v0.7.0", want: ""},
+		{value: "v0.7.0p4", want: "not a release"},
+		{value: "0.7.0", want: "not a release"},
+		{value: "latest", want: "not a release"},
+	}
+	for _, tc := range cases {
+		cfg := config.Default()
+		cfg.Domain = "mn.example.com"
+		cfg.MinAgentVersion = tc.value
+		err := cfg.Validate()
+		switch {
+		case tc.want == "" && err != nil:
+			t.Errorf("%q was refused: %v", tc.value, err)
+		case tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)):
+			t.Errorf("%q = %v, want an error mentioning %q", tc.value, err, tc.want)
+		}
+	}
+}
+
 func TestTrustedProxies(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
@@ -365,5 +447,46 @@ func TestLocaleIsRussianByDefaultAndValidated(t *testing.T) {
 	}
 	if _, err := config.Parse(strings.NewReader("domain: mn.example.com\nlocale: de\n")); err == nil {
 		t.Error("Parse accepted an unknown language")
+	}
+}
+
+// The delegation is a hand-written block, so each mistake is refused at load: a peer nobody configured, no
+// domains at all, and a domain that is not one.
+func TestTheVantageIsValidated(t *testing.T) {
+	t.Parallel()
+	base := func() *config.Config {
+		cfg := config.Default()
+		cfg.Domain = "mn.example.com"
+		cfg.Mesh.Peers = []config.Peer{{Name: "mn2", URL: "https://mn2.example.com/p9x"}}
+		return cfg
+	}
+
+	ok := base()
+	ok.Prober.Vantage = &config.Vantage{Peer: "mn2", Domains: []string{"node1.example.com"}}
+	if err := ok.Validate(); err != nil {
+		t.Fatalf("a valid delegation was refused: %v", err)
+	}
+
+	for _, test := range []struct {
+		name    string
+		vantage *config.Vantage
+		want    string
+	}{
+		{name: "unknown peer", vantage: &config.Vantage{Peer: "mn9", Domains: []string{"node1.example.com"}},
+			want: "not in mesh.peers"},
+		{name: "no peer", vantage: &config.Vantage{Domains: []string{"node1.example.com"}},
+			want: "prober.vantage.peer is empty"},
+		{name: "no domains", vantage: &config.Vantage{Peer: "mn2"}, want: "domains is empty"},
+		{name: "not a domain", vantage: &config.Vantage{Peer: "mn2", Domains: []string{"not a domain"}},
+			want: "prober.vantage.domains"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			cfg := base()
+			cfg.Prober.Vantage = test.vantage
+			err := cfg.Validate()
+			if err == nil || !strings.Contains(err.Error(), test.want) {
+				t.Fatalf("Validate = %v, want it to mention %q", err, test.want)
+			}
+		})
 	}
 }

@@ -332,10 +332,12 @@ func probeDetail(ok bool, class, kind string, latencyMS int) string {
 	return strings.Join(parts, ", ")
 }
 
-// runUVForget erases a removed node, which is what frees its domain for a new enrollment.
+// runUVForget erases a removed node, which is what frees its domain for a new enrollment. With --force it
+// drops this server's copy of a node another server homes, which is the repair for a domain held twice.
 func runUVForget(args []string, stdout, stderr io.Writer) int {
 	flags, configPath, socket, token, tokenFile := uvFlags("termit-mn uv forget", stderr)
-	if err := flags.Parse(flagsFirst(args, map[string]bool{})); err != nil {
+	force := flags.Bool("force", false, "drop this server's copy of a node another server homes")
+	if err := flags.Parse(flagsFirst(args, map[string]bool{"-force": true, "--force": true})); err != nil {
 		return flagExit(err)
 	}
 	if flags.NArg() != 1 {
@@ -350,12 +352,22 @@ func runUVForget(args []string, stdout, stderr io.Writer) int {
 	var result struct {
 		ID     string `json:"id"`
 		Domain string `json:"domain"`
+		Home   string `json:"home"`
 	}
 	callCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	if err := client.Call(callCtx, "uv.forget", map[string]string{"id": flags.Arg(0)}, &result); err != nil {
+	callArgs := map[string]any{"id": flags.Arg(0)}
+	if *force {
+		callArgs["force"] = true
+	}
+	if err := client.Call(callCtx, "uv.forget", callArgs, &result); err != nil {
 		fmt.Fprintf(stderr, "termit-mn uv forget: %v\n", err)
 		return exitFailure
+	}
+	if result.Home != "" {
+		fmt.Fprintf(stdout, "dropped this server's copy of %s (%s); %s homes it\n",
+			result.ID, result.Domain, result.Home)
+		return exitOK
 	}
 	fmt.Fprintf(stdout, "forgot %s (%s); the domain can be enrolled again\n", result.ID, result.Domain)
 	return exitOK
@@ -544,6 +556,7 @@ func runUVShow(args []string, stdout, stderr io.Writer) int {
 		} `json:"checks"`
 		Transports      []string `json:"transports"`
 		ProbedTransport string   `json:"probed_transport"`
+		ProbedVantage   string   `json:"probed_vantage"`
 	}
 	callCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -564,7 +577,15 @@ func runUVShow(args []string, stdout, stderr io.Writer) int {
 	fmt.Fprintf(stdout, "ip:      %s\n", result.Node.LastRequestIP)
 	fmt.Fprintf(stdout, "agent:   %s\n", result.Node.AgentVersion)
 	fmt.Fprintf(stdout, "epoch:   %d\n", result.Node.CredentialEpoch)
+	if result.Node.HomeMN != "" {
+		// A replica answers with this row but does not own it: which server does, and how many handoffs or
+		// adoptions got it there, is the first thing to check when a node behaves like somebody else's.
+		fmt.Fprintf(stdout, "home:    %s (term %d)\n", result.Node.HomeMN, result.Node.HomeTerm)
+	}
 	fmt.Fprintf(stdout, "failed cycles: %d\n", result.Node.FailedCycles)
+	if line := egressLine(result.Node); line != "" {
+		fmt.Fprintf(stdout, "egress:  %s\n", line)
+	}
 	if len(result.Transports) > 1 {
 		parts := make([]string, 0, len(result.Transports))
 		for _, kind := range result.Transports {
@@ -580,6 +601,11 @@ func runUVShow(args []string, stdout, stderr io.Writer) int {
 		state := "failed (" + result.Check.ErrorClass + ")"
 		if result.Check.OK {
 			state = "ok"
+		}
+		if result.ProbedVantage != "" {
+			// The verdict came from another network: worth saying, because this server could not reach
+			// the node and an operator reading "ok" would otherwise assume it did.
+			state += " via " + result.ProbedVantage
 		}
 		fmt.Fprintf(stdout, "last probe: %s %s\n", result.Check.At.UTC().Format(time.RFC3339), state)
 	}
@@ -715,4 +741,23 @@ func runCheck(args []string, stdout, stderr io.Writer) int {
 	fmt.Fprintf(stdout, "state:    %s (changed: %v)\n", result.State, result.Changed)
 	fmt.Fprintf(stdout, "reason:   %s\n", result.Reason)
 	return exitOK
+}
+
+// egressLine says where the node's traffic actually leaves from, and flags a node whose measurement
+// disagrees with what it was told to do. An unmeasured node prints nothing: "unknown" is not "direct".
+func egressLine(node admin.NodeView) string {
+	if node.Egress == "" {
+		return ""
+	}
+	line := node.Egress
+	if node.EgressIP != "" {
+		line += " via " + node.EgressIP
+	}
+	if node.EgressAt != nil {
+		line += " (measured " + node.EgressAt.UTC().Format(time.RFC3339) + ")"
+	}
+	if node.EgressWant != "" && node.EgressWant != node.Egress {
+		line += ", but the node is configured for " + node.EgressWant
+	}
+	return line
 }

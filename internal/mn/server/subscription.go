@@ -21,6 +21,11 @@ func (h *Handler) subscription(w http.ResponseWriter, r *http.Request) {
 	token := strings.TrimSpace(r.PathValue("token"))
 	jsonFormat := strings.HasSuffix(r.URL.Path, "/json")
 
+	if !h.subsrc.allow(sourceIP(r)) {
+		writeProblem(w, http.StatusTooManyRequests, proto.NewProblem(http.StatusTooManyRequests,
+			proto.CodeRateLimited, "Too Many Requests", "too many subscription requests; wait and retry"))
+		return
+	}
 	if token == "" || !h.subs.allow(token) {
 		writeProblem(w, http.StatusTooManyRequests, proto.NewProblem(http.StatusTooManyRequests,
 			proto.CodeRateLimited, "Too Many Requests", "too many subscription requests; wait and retry"))
@@ -42,8 +47,11 @@ func (h *Handler) subscription(w http.ResponseWriter, r *http.Request) {
 
 	// A subscription is a member's list. A pending node has not been admitted and a removed one is out
 	// for good (DESCRIPTION §7.1), so both get the answer an unknown token gets: the response says
-	// nothing about which of the two it was.
+	// nothing about which of the two it was. The token is real, though, so the refusal is marked benign:
+	// the ban engine counts guesses, not a client that is still polling the link of a node the operator
+	// disabled.
 	if owner.State != store.StateActive && owner.State != store.StateUnavailable && owner.State != store.StateBlocked {
+		markBenign(w)
 		writeProblem(w, http.StatusNotFound, proto.NewProblem(http.StatusNotFound,
 			"subscription_not_found", "Not Found", "no subscription for this token"))
 		return
@@ -118,6 +126,13 @@ func (h *Handler) peers(r *http.Request, owner store.UV) ([]sub.Peer, error) {
 		h.opts.Logger.Warn("subscription: reading the reported transports", "err", err)
 		transports = nil
 	}
+	// The renderings are read the same way: a failure leaves every node on the profile's default, which
+	// is the link it certainly serves.
+	renderings, err := h.opts.Store.UVRenderings(r.Context())
+	if err != nil {
+		h.opts.Logger.Warn("subscription: reading the reported renderings", "err", err)
+		renderings = nil
+	}
 	for _, node := range nodes {
 		profile, err := profileOf(node)
 		if err != nil {
@@ -149,6 +164,7 @@ func (h *Handler) peers(r *http.Request, owner store.UV) ([]sub.Peer, error) {
 			Path:       profile.Path,
 			Degraded:   node.State == store.StateUnavailable,
 			Transports: kinds,
+			Renderings: renderings[node.ID],
 		})
 	}
 	return out, nil

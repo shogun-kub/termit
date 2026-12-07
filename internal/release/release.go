@@ -1,12 +1,15 @@
 // Package release is the one place that knows how this project publishes its binaries: a directory per
-// version under a base URL, an asset named after the component, the version and the architecture, and a
-// SHA256SUMS file that covers everything in the directory.
+// version under a base URL, one archive per architecture, and a SHA256SUMS file that covers the
+// archives. Inside an archive the components keep their own names, and that is what a caller extracts.
 //
 // Both binaries use it: the node to take the version its server names, the server to take the newest
 // release. Neither trusts a byte that is not in the sums.
 package release
 
 import (
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -17,9 +20,10 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"time"
+
+	"github.com/shogun-kub/termit/internal/version"
 )
 
 // BaseURL is where the project publishes its releases. A caller may replace it with a mirror.
@@ -31,36 +35,85 @@ const BaseURL = "https://github.com/shogun-kub/termit/releases/download"
 // github.com works. GitHub does not point it at a pre-release or a draft, which is the rule a binary wants.
 const LatestURL = "https://github.com/shogun-kub/termit/releases/latest"
 
-// MaxBytes caps one download: a release binary is tens of megabytes, and anything past this is not one.
-const MaxBytes = 64 << 20
+// MaxBytes caps one download: an archive carries both binaries for an architecture, and anything past
+// this is not one.
+const MaxBytes = 128 << 20
 
 // Version matches a published release and nothing else: not a pre-release (v0.7.0p1), not a branch tag.
-var Version = regexp.MustCompile(`^v\d+\.\d+\.\d+$`)
+// The grammar lives in internal/version, so the binaries and this package agree on it.
+var Version = version.Release
 
-// Asset is the file name one component publishes for a version and architecture.
+// Asset is the file name one component publishes for a version and architecture: inside the archive,
+// never on the release itself.
 func Asset(component, version, arch string) string {
 	return fmt.Sprintf("%s_%s_linux_%s", component, version, arch)
 }
 
-// Fetch downloads one asset and returns it only if its digest is the one the release's SHA256SUMS lists.
+// Archive is the one asset that carries binaries for a version and architecture. A release publishes it
+// per architecture plus the SHA256SUMS that covers them, and the bootstrap scripts under their
+// unversioned names.
+func Archive(version, arch string) string {
+	return fmt.Sprintf("termit_%s_linux_%s.tar.gz", version, arch)
+}
+
+// Fetch downloads the archive for one architecture, checks it against the release's SHA256SUMS and
+// returns one binary from it. The archive is the only place a binary is published: a release that also
+// shipped them loose would be two sources of truth for the same file.
 func Fetch(ctx context.Context, client *http.Client, base, component, version, arch string) ([]byte, error) {
-	asset := Asset(component, version, arch)
+	archive := Archive(version, arch)
 	sums, err := get(ctx, client, base+"/"+version+"/SHA256SUMS")
 	if err != nil {
 		return nil, fmt.Errorf("read SHA256SUMS: %w", err)
 	}
-	want, err := checksumFor(string(sums), asset)
+	want, err := checksumFor(string(sums), archive)
 	if err != nil {
 		return nil, err
 	}
-	body, err := get(ctx, client, base+"/"+version+"/"+asset)
+	body, err := get(ctx, client, base+"/"+version+"/"+archive)
 	if err != nil {
-		return nil, fmt.Errorf("download %s: %w", asset, err)
+		return nil, fmt.Errorf("download %s: %w", archive, err)
 	}
 	if got := Digest(body); got != want {
-		return nil, fmt.Errorf("%s does not match the release's SHA256SUMS: got %s, want %s", asset, got, want)
+		return nil, fmt.Errorf("%s does not match the release's SHA256SUMS: got %s, want %s", archive, got, want)
 	}
-	return body, nil
+	name := Asset(component, version, arch)
+	binary, err := extract(body, name)
+	if err != nil {
+		return nil, fmt.Errorf("read %s from %s: %w", name, archive, err)
+	}
+	return binary, nil
+}
+
+// extract reads one regular file out of a gzip-compressed tar. The member is bounded the way the
+// download is: an archive whose entry claims more is refused before it is read, and a member with the
+// wrong name is skipped, never guessed at.
+func extract(archive []byte, name string) ([]byte, error) {
+	compressed, err := gzip.NewReader(bytes.NewReader(archive))
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = compressed.Close() }()
+	reader := tar.NewReader(compressed)
+	for {
+		header, err := reader.Next()
+		if errors.Is(err, io.EOF) {
+			return nil, fmt.Errorf("the archive holds no %s", name)
+		}
+		if err != nil {
+			return nil, err
+		}
+		if header.Name != name || header.Typeflag != tar.TypeReg {
+			continue
+		}
+		if header.Size < 0 || header.Size > MaxBytes {
+			return nil, fmt.Errorf("%s claims %d bytes", name, header.Size)
+		}
+		binary, err := io.ReadAll(io.LimitReader(reader, MaxBytes))
+		if err != nil {
+			return nil, err
+		}
+		return binary, nil
+	}
 }
 
 // Newest follows the "latest" redirect and reads the tag it lands on. The URL is a parameter so a test (and

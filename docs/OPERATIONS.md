@@ -128,7 +128,7 @@ An installed server can also update itself, without the script and without a reb
 
 ```bash
 termit-mn update                  # --check is the default: follow releases/latest, say whether this build is behind
-termit-mn update --apply          # download, verify against SHA256SUMS, swap, restart, roll back if the restart fails
+termit-mn update --apply          # back up the registry, download, verify, swap, restart; roll the binary back if it fails
 ```
 
 `--apply` keeps the previous binary as `/usr/bin/termit-mn.prev` and restores it when `systemctl restart
@@ -141,7 +141,7 @@ and the server has no `doctor` command to hide one in — because a status call 
 | Flag | Effect |
 |---|---|
 | `--domain` | the name the server answers on; required on a first install, read from the installed configuration on an upgrade |
-| `--version` | `v0.4.1`, or a `v0.4.1p1` build; **the newest published release by default** |
+| `--version` | `vX.Y.Z` (a release tag, `v0.7.0` for example), or a `vX.Y.Zp1` build; **the newest published release by default** |
 | `--email` / `--mode` / `--acme-ca` / `--acme-skip-tls-verify` / `--api-prefix` | passed to `termit-mn init` |
 | `--admin-token-out` | where `init` writes the admin token instead of printing it |
 | `--prober-version` / `--no-prober` | the probe worker's Xray-core release (default: the one the nodes run), or none |
@@ -173,7 +173,7 @@ listen:       :443
 api prefix:   /6rfjdqfn5nno
 masking site: portal (what a prober gets for every path the API does not claim)
 config:       /etc/termit/mn/config.yaml
-database:     /var/lib/termit/mn/termit.db (schema 6)
+database:     /var/lib/termit/mn/termit.db (schema 9)
 master key:   /etc/termit/mn/master.key (generated now)
 master key id: <fingerprint>
 
@@ -188,6 +188,13 @@ show a node the way in (the prefix is part of the URL; without it the node canno
 
 back up /etc/termit/mn/master.key together with the database: without it no pair credential can be derived.
 ```
+
+The key can also be handed over through the environment instead of the file: `serve` (and `init`) read
+`TERMIT_MN_MASTER` first — 32+ bytes of hex — and fall back to `master_key_file` only when it is empty. That
+is what `systemd-creds` is for: a standby takes the key that way and it is never written to disk.
+`termit-mn status` prints which one this process used (`key: from the key file` or `key: from
+TERMIT_MN_MASTER`), so a host that would have to be given a key before it could take over says so before the
+outage rather than during it.
 
 Store both values now. The admin token is needed for every `termit-mn` command; put it in the environment
 rather than in a shell history, or in a file for the jobs that have no shell:
@@ -264,9 +271,9 @@ server:   mn.example.com
 listen:   :443
 api:      /6rfjdqfn5nno
 decoy:    portal
-version:  termit-mn v0.4.1 (commit …, built …, api 1, profile v1)
+version:  termit-mn vX.Y.Z (commit …, built …, api 1, profile v1)
 uptime:   3h12m (started 2026-11-10 11:18)
-database: /var/lib/termit/mn/termit.db (412.0 KiB, schema 6)
+database: /var/lib/termit/mn/termit.db (412.0 KiB, schema 9)
 prober:   ready (/usr/local/lib/termit/xray)
 queue:    0 due, next 2026-11-11 12:34 UTC
 cert:     2027-02-08T12:06:44Z (in 89 days)
@@ -385,6 +392,176 @@ Two things that are easy to get wrong, and both are silent:
   proxy_protocol;` in `http{}`. Without it every site behind the hop logs the loopback address and
   forwards it upstream.
 
+### 3.4 A second management server
+
+Two servers can share one registry so that either answers a node's sync and renders a subscription while
+the other is down. It is replication inside one mesh, not a load balancer and not automatic failover: every
+node still has exactly one home, and only that home decides (`IMPLEMENTATION_PLAN.md` §5.2.1).
+
+1. **Give both servers the same master key**, once, out of band: the key file of the first copied to the
+   second. The key travels no other way, and a peer never sees it: the replication credential is an HMAC of
+   it, derived on each side (`MN-API.md` §2.4). A host that holds the key can derive every node's
+   credentials — that is what makes it a home — so a second copy belongs on a host you would let take over.
+2. **List the other server on each side** in `config.yaml`:
+
+   ```yaml
+   mesh:
+     peers:
+       # The name labels the peer in status and logs. The url is its base address, API prefix included.
+       - name: mn2
+         url: https://mn2.example.com/34xpus3fnghw
+         # Optional: pin its leaf certificate, so a wrong host behind the name cannot answer.
+         leaf_sha256: "3f:0a:5c:…"
+     pull_every: 5m
+     lag_max: 500
+   ```
+
+3. **Restart both.** Each pulls the other every `pull_every`: the first pull takes a snapshot of the whole
+   registry, later ones read the journal from the cursor. A peer that prunes past the cursor is snapped
+   again rather than patched over.
+
+`termit-mn status` grows a `mesh:` block — this server's id in the shared journal, whether it holds a
+master key, the epoch it is at, and per peer whether it was reached and how many entries behind it is:
+
+```
+mesh:     mn_7f3a… (master key: yes, epoch 1)
+  peer mn2      https://mn2.example.com/34xpus3fnghw — up to date (412 entries)
+  peer mn3      https://mn3.example.com/34xpus3fnghw — 12 behind (cursor 400 of 412)
+```
+
+**Moving a node to another home.** `termit-mn home handoff --uv <id or domain> --to <peer>` moves one node;
+the menu offers the same under *Service*. The target must be within `mesh.lag_max` journal entries of this
+server, or `--force` says you accept that a node enrolled since the target's last pull has to re-enroll. The
+command prints the node's new agent key — it is shown once — and here is what it costs:
+
+```
+termit-mn home handoff --uv node1.example.com --to mn2
+node:      uv_9f3c1a2b4d5e
+new home:  mn2 (mn_2b8e…, term 3)
+agent key: <printed once>
+```
+
+The node keeps its id, its certificate and its pair credentials; only the agent key changes, and the old one
+stops working as soon as the new home holds the row. Give the node the new key and its new address, in this
+order:
+
+```bash
+# on the node, with the key from the command above in a file nobody else can read
+install -m 0600 /dev/stdin /root/agent.key <<'EOF'
+<the key>
+EOF
+termit-uv agentkey --install /root/agent.key   # prints the identity it left and the one it took
+termit-uv init --mn https://mn2.example.com/<api-prefix>
+termit-uv sync                                 # the node answers to the new home from here
+shred -u /root/agent.key
+```
+
+`init` on an installed node converges and keeps everything it already decided, so `--mn` is the supported way
+to move a live node's address. Until the two commands have run, the node cannot sync and its peers keep the
+last state they were given. The new home announces the handoff in its own journal, so the old one stops
+writing the row the moment it pulls.
+
+A node whose box has to be rebuilt instead uses `termit-uv init --relocate --agent-key-file <file>` on the
+fresh install, with the same key: that path mints the identity the rebuilt box has to start from.
+
+**When the home never comes back.** `home handoff` needs the old home to give the node up, which a dead
+machine cannot do. `termit-mn home adopt --from <peer>` takes over every node that peer homed (or one, with
+`--uv`), and it is the one path that needs no cooperation. Work through it in this order — the steps before
+the adoption are the ones that make it safe, and the ones after it are what makes it work at all.
+
+1. **Be sure it is dead, not just unreachable from here.** The command can only tell "no answer", which is
+   also what a partition looks like; the host, the provider's console and its power state are the evidence.
+2. **Read how much you are missing.** `termit-mn status` shows the peer as `cursor X of Y`: `Y − X` events of
+   its journal never reached this server, and everything they carried (an enrollment, a block, a transport
+   change) is unknown here. Write those numbers down; they are the change record.
+3. **Make sure this server holds the master key** — `termit-mn status` says `master key: yes`. Without it the
+   adoption leaves nodes whose pair credentials this server cannot derive, which is worse than being down. If
+   it says `no`, install the key file (`0600`, root, `master_key_file`) and restart `termit-mn` first.
+4. **Back up.** `termit-mn backup --out <archive>`: the adoption writes every adopted row, and a restore is
+   the way back (it needs the server stopped).
+5. **Plan the name.** A node has one `mn.url` (decision 9). Move the DNS record or VIP to this server and make
+   sure this server presents a certificate valid for that name, or every agent refuses the connection — if the
+   mesh name is the dead server's own, this server needs `domain:` set to it and a certificate for it.
+6. **Adopt.** `termit-mn home adopt --from <peer>`, or with `--uv <id|domain>` for one node. It refuses while
+   the peer answers ("not gone: use `home handoff`") and whenever something answers with an error, so a
+   refusal is a stop, not a retry.
+7. **Move the name**, then check it from outside: `curl https://<name><prefix>/healthz` must answer, and the
+   certificate must be the one for that name.
+8. **Prove a node.** Its next sync (or `termit-uv sync` on it) answers without `read_only`, the log here says
+   `sync served` rather than `sync served read-only`, and `termit-mn uv show <node>` prints
+   `home: <this server's id> (term N)`: the row names the server that owns it, and a row that says anything
+   else is not this server's to write.
+9. **Retire the dead peer.** Remove it from `mesh.peers` and restart `termit-mn`, or every pull keeps failing
+   against it. If it was the only peer, the mesh is a single server again, which is a fine place to be.
+10. **Re-enroll what this server never saw.** A node enrolled on the dead home after cursor `X` fails with
+    `agent key is not valid`: `termit-mn invite create --domain <domain>` here, then
+    `termit-uv enroll --invite <code> --force` on the node (forget a stale row first if the domain is taken).
+11. **If the old home comes back**, do not move the name back. Either wipe it, or start it as a replica — with
+    this server in its `mesh.peers` it pulls the adoption within one interval, sees `home_term + 1` and stops
+    writing the rows (`uv show` there shows `home: mn_… (term N)`). Returning a node to it is a `home handoff`.
+
+**Two records for one domain.** A node enrolled on both sides of an outage (on the dead home before it went,
+and again here) leaves each server holding a record for the same domain under a different id. Replication
+skips the peer's record for a domain this server already serves — the local one wins, the cursor moves on —
+so the two servers keep their own id and neither learns the other's, which is why the skip is in the log and
+`uv list` on the two servers differs. That is not something the mesh resolves: the server holding the copy it
+does not want drops it with `uv forget --force <id|domain>` — a row another server homes is this server's
+copy, not its node, so the command deletes the local record and journals nothing, and the owner's next entry
+for that node is then applied instead of colliding. Decide which record is real first: the id the node is
+actually enrolled under, and the other is the one to drop. A record a peer homes cannot be handed back either
+(`home handoff` answers `this server does not know that node` until the peer's record for that id arrives) —
+dropping the copy is the way out of that too, and then the peer's next entry (or an enrollment here, if that
+peer is not coming back) fills the domain again.
+
+**Two homes for one node, at the same term.** If both servers adopted the same node while the mesh was apart,
+each raised its own copy to the same `home_term`, and replication refuses it as a conflict: the pull logs
+`pull failed` every interval, and neither side learns the other's rows until one of the records is gone. This
+is the one case the term cannot settle on its own — delete the record you do not want (`uv rm`, `uv forget`)
+on the server that holds it, keep the other, and the journal resumes. Handoffs are ordered by term; adoptions
+taken in the dark are ordered by an operator.
+
+Adoption does **not** rotate the master key. If the dead home may have fallen into the wrong hands,
+its copy of the key is the entire mesh's credentials: that needs an epoch rotation and re-enrollment
+of every node. `epoch rotate` refuses while a configured peer does not answer, which is exactly the
+state an adoption starts from: do it once the mesh is whole again — retire the dead peer first — and
+not while it is apart.
+
+**Rotating the pair credentials.** `termit-mn epoch rotate` moves every pair credential in the mesh to the
+next epoch (`credential_epoch` + 1 on every node). Do it when the master key or a node's credentials may have
+leaked: every pair is derived from the master key, the two node ids and the epoch, so a bump re-keys every
+relationship at once without touching a node's own identity or its agent key.
+
+```
+termit-mn epoch rotate
+epoch:     1 → 2
+re-keyed:  3 node(s)
+journal:   entry 412
+peers:     [mn2 answered before the rotation]
+```
+
+The command is gated on the mesh being whole: it asks every configured peer what epoch it is at, and refuses
+with nothing changed if one does not answer or is already ahead. A bump on half the mesh is the worst state
+this system can be in — nodes derive different pair values and every check still passes — so the gate is the
+whole point, and there is no `--force`: bring the peer back, or rotate where the newer epoch already is.
+
+Then the window: **every node has to sync before its pairs work again.** A node applies the new UUIDs only
+from a sync answer, so until both ends of a pair have synced, that pair carries nothing. The mesh poll
+notices the change within one cycle (the digest now includes the epoch), but do not wait for it — run
+`termit-uv sync` on every node right after the rotation, then check `termit-mn status` on each server: both
+must show the same `epoch` in the `mesh:` line. They will disagree until the peer's journal entry lands,
+which is at most one `pull_every`.
+
+**What a replica does and does not do today.** It holds a copy of every node row and the transports each
+node serves, it refuses any write to a row another server homes, and its scheduler probes only its own
+nodes. A node whose home is away can sync to it: the answer is the last state the home published, marked
+`read_only`, and the node's report is kept there and handed to the home, which applies it as if the node had
+synced directly. A node can be moved to it by an explicit handoff, and the nodes of a home that is gone for
+good can be adopted by it. It does not take a node over on its own (no automatic failover — a split brain
+between two live homes is worse than a day of stale peers), and this is why the mesh is not announced in the
+guide yet. The journal keeps the newest 1000 entries of this server's own log (the daily retention pass prunes the
+rest; a peer further behind than that takes a snapshot instead), and a replica never keeps a copy of a peer's
+log at all — it keeps the cursor.
+
 A trusted address that sends no header keeps its own address, so the server can be upgraded before the
 proxy is told to send one, and a proxy that is trusted for one name only still serves the rest.
 
@@ -412,8 +589,8 @@ sh uv.sh \
 
 | Flag | Effect |
 |---|---|
-| `--version` | the release to install, `v0.4.1` or a `v0.4.1p1` build; **the newest published release by default** — `releases/latest` is followed for the tag, so a pre-release is never picked by accident |
-| `--base-url` | release directory: an `https://` URL, a `file://` URL or a local path (a mirror, or a USB stick); a mirror cannot answer "newest", so there `--version` is required |
+| `--version` | the release to install, `vX.Y.Z` (a release tag, `v0.7.0` for example) or a `vX.Y.Zp1` build; **the newest published release by default** — `releases/latest` is followed for the tag, so a pre-release is never picked by accident |
+| `--base-url` | release directory: an `https://` URL, a `file://` URL or a local path (a mirror, or a USB stick); a local one needs only `cp`, but it cannot answer "newest", so `--version` is required |
 | `--checksum-file` / `--sha256` | verify against a local `SHA256SUMS` or an explicit digest, for a private build |
 | `--no-warp` / `--warp selected --warp-selected …` | the WARP decision (`all` is the default) |
 | `--mn URL` | the management server, prefix included; written to `mn.url` by `init` and used by `enroll` |
@@ -423,7 +600,7 @@ sh uv.sh \
 
 Re-running the script **is** an upgrade: the binary is replaced and `termit-uv init` converges the
 rest, keeping the identity, the Xray path and the certificate. Without `--version` it takes the newest
-release, so an upgrade is `sh uv.sh --no-enroll`; `--version v0.4.1` installs exactly that one, which is
+release, so an upgrade is `sh uv.sh --no-enroll`; `--version vX.Y.Z` installs exactly that one, which is
 also how a node that must not move is kept where it is. The invite code is passed on the command line and
 is visible in `ps` for the duration of the run; revoke it afterwards if that matters
 (`termit-mn invite revoke`).
@@ -434,7 +611,7 @@ release feed:
 ```bash
 termit-uv upgrade --check    # what a run would install; downloads nothing
 termit-uv upgrade            # the version the server reported at the last sync
-termit-uv upgrade --to v0.7.0   # or exactly one, when the operator decides
+termit-uv upgrade --to vX.Y.Z   # or exactly one, when the operator decides
 ```
 
 The default target is `server_version` from the last sync — what `termit-uv status` prints as `server:`
@@ -601,6 +778,54 @@ node; the two rows are why both kinds are kept.
 Logs are structured and go to stderr, which means the journal. Identifiers are logged; credentials,
 keys and UUIDs are not.
 
+### 5.1 A second vantage for a node this server cannot reach
+
+A check that times out is a verdict: after `policy.block_after_failed_cycles` cycles the node is blocked,
+even when the path between this server and that node is the broken part. That happens for real — a node
+co-located with its server behind hairpin NAT (`IMPLEMENTATION_PLAN.md` §5.2.3), or one provider's path to
+one node failing while every other node is fine.
+
+The fix is one peer on another network asked what it sees. It is a delegation, not a federation: only the
+home server decides and writes state, and the peer never touches the registry.
+
+```yaml
+# /etc/termit/mn/config.yaml
+prober:
+  xray_binary: /usr/local/lib/termit/xray
+  url: https://cp.cloudflare.com/generate_204
+  vantage:
+    peer: mn2                       # a name from mesh.peers
+    domains: [node1.example.com]    # the nodes it is asked about
+```
+
+The list of domains is explicit on purpose: the delegation hands the peer the ability to connect to a node
+it does not own (the probe credential, the secret path, the pin), and a rule that inferred it would hide
+which node is delegated to whom. The call uses the mesh credential replication already carries, so there is
+no second secret to mint or rotate. `termit-mn` refuses to start with a peer that is not in `mesh.peers`, an
+empty list, or something that is not a domain.
+
+**How the answers combine** — the same rule the retry aggregation uses, extended to vantages:
+
+| this server | the peer | verdict |
+|---|---|---|
+| ok | — | ok; the peer is not asked at all |
+| failed | ok | ok — another network reached it, so the node serves |
+| failed | failed | failed; every observation that concluded said the same |
+| failed | no answer | failed on this server's own evidence, as before |
+| unknown | any | unknown; nothing moves |
+
+A peer that is down, has no prober, or answers from a cycle that has already passed contributes nothing:
+`termit-mn uv show` then names no vantage, and the node keeps its state. `uv show` prints the vantage when
+one answered — `last probe: … ok via mn2` — so an `ok` this server did not produce cannot be mistaken for
+its own.
+
+`termit-mn status` prints the delegation itself — `vantage: mn2 for node1.example.com`, or
+`vantage: none — a node only this server cannot reach stays unreachable` — so an operator looking at a
+node's failure knows whether a second pair of eyes was ever configured for it. The line is configuration,
+not liveness: whether the peer is answering right now is in `uv show` and the check history. `/metrics`
+then counts what a peer answered under `termit_mn_probe_vantage_total{vantage="mn2"}`, so a delegation
+that stopped producing verdicts is visible on a dashboard instead of only in a journal.
+
 ## 6. Egress: WARP
 
 WARP is **on by default** (`warp.mode: all`). The reason is in the design: an application on a client's
@@ -675,7 +900,9 @@ exists to hide. A client sees a connection that fails and can report it; what it
 it did not ask for. The cost is named: a service reachable only over the untaken family does not work
 through the node, which with the default family means IPv6-only services. IPv4 is the default because
 Cloudflare's IPv6 egress is what large services tend to mark as unsafe, and because a provider's own IPv6
-is not something the node can fix.
+is not something the node can fix. The health probe fetches an address of that family for the same
+reason: a dual-stack name resolves to IPv6 on most hosts, and a tunnel that carries only IPv4 would fail
+every probe and fall back to direct.
 
 **`warp.family` is a `wireguard` setting.** The MASQUE sidecar is dual-stack and takes no family flag: a v6
 destination goes through the tunnel over IPv6 and exits at Cloudflare's v6 address. That is not the node's
@@ -693,6 +920,18 @@ must be configured for it on the client side.
 termit-uv init --warp-family ipv6   # exit through Cloudflare's IPv6 instead
 termit-uv warp status               # the address Cloudflare sees has the family in use
 ```
+
+**A tunnel that has run for hours is restarted on a schedule.** `warp.restart_every` (off by default)
+writes `RuntimeMaxSec=` into the unit that carries the tunnel: the core's (`termit-xray.service`) on
+`wireguard`, where a restart re-establishes the WireGuard handshake and every proxied connection
+reconnects; the sidecar's (`termit-usque.service`) on `usque`. Both age — after an idle period the first
+request through the tunnel can take seconds — and a fresh process bounds the damage to one restart rather
+than an evening of slow pages. Nothing else restarts: the relay, the certificates and the core keep their
+state on `usque`, `fail_open` covers the seconds the tunnel is down with direct egress, and a negative
+value is refused at load time, as is the key on `proxy`, which has no unit of its own.
+
+The sidecar also runs with `--always-reconnect`, so a tunnel lost while it was idle is rebuilt on the spot
+instead of answering every request from a dead connection until something restarts it.
 
 **Registration is a warning, not a gate.** Cloudflare's API is unreachable from whole networks — in
 Russia the range is routinely blocked — so a node that cannot register still installs: the step reports
@@ -973,7 +1212,7 @@ Every one of these is audited on the server.
 | tune the schedule | `termit-mn policy set check_interval 12h` | runtime override; `policy show` lists the keys |
 | tune the grace | `termit-mn policy set block_after_failed_cycles 4` | how many consecutive failed checks block a node (1–30, default 2 = one grace check); attempts inside a cycle count once |
 | change the enrollment rule | `termit-mn invite policy --mode invite\|invite+approval\|open` | edits `enrollment.mode` in the YAML, comments intact, validated before the write; the running server keeps the old rule until `systemctl restart termit-mn`. `open` needs `--force` |
-| **update the server** | `termit-mn update --check` then `termit-mn update --apply` | the newest published release, verified, swapped, `termit-mn` restarted; rolls the binary back if the restart fails (§3) |
+| **update the server** | `termit-mn update --check` then `termit-mn update --apply` | backs the registry up first, then the newest published release, verified, swapped, `termit-mn` restarted; rolls the binary back if the restart fails, and the archive is the rollback if the database moved forward (§3) |
 | **update a node** | `termit-uv upgrade` (on the node) | installs the build the server reported (`termit-uv status` prints it as `server:`), verifies it, keeps `termit-uv.prev`, converges with the new binary; `--check` reports only, `--to vX.Y.Z` names a release (§4) |
 | **node blocked itself** | `termit-uv unblock` (on the node) | Scenario B: the server re-verifies DNS and the tunnel before re-admitting |
 | **node moved host** | `termit-uv migrate --relocate --domain new.example.net` | Scenario C |
@@ -1059,39 +1298,40 @@ A useful alert set, in the order that matters:
 A release is one command, and CI runs the same one on a tag:
 
 ```bash
-go run ./deploy/release --version v0.4.1 --out dist
+go run ./deploy/release --version vX.Y.Z --out dist
 ```
 
+`vX.Y.Z` is the version being cut — `v0.7.0`, for example — and it is the branch, the tag and the
+changelog heading at once.
+
 It cross-compiles both binaries for `linux/amd64` and `linux/arm64` with `CGO_ENABLED=0 -trimpath`, stamps
-`internal/version` (version, commit, date), copies the bootstrap script and the server's units from the
-repository, and writes `SHA256SUMS`:
+`internal/version` (version, commit, date), packs one archive per architecture and writes `SHA256SUMS`:
 
 | File | What it is |
 |---|---|
-| `termit-uv_<version>_linux_<arch>` | the node binary; this is what `uv.sh` downloads |
-| `termit-mn_<version>_linux_<arch>` | the management server binary |
-| `uv.sh` | the bootstrap installer (§4) |
-| `termit-mn.service` | the unit from `deploy/systemd/`, so a server install needs no clone |
-| `termit-mn-firewall.service`, `termit-mn-firewall-rollback.service`, `.timer` | the server's boot unit and the rollback pair (§13.6) |
-| `termit-mn-guard.service`, `termit-mn-blocklist.service`, `.timer` | the server's ban engine and blocklist (§13.6) |
-| `SHA256SUMS` | covers every file above, in `sha256sum -c` format |
+| `termit_<version>_linux_<arch>.tar.gz` | both binaries for that architecture, `uv.sh`, `mn.sh`, the server's units and a `SHA256SUMS` that covers them |
+| `uv.sh`, `mn.sh` | the bootstrap installers (§4), beside the archives under their unversioned names, because `releases/latest/download/uv.sh` cannot name a versioned archive |
+| `SHA256SUMS` | covers the two archives and the two scripts, in `sha256sum -c` format |
 
-The names are a contract with `uv.sh`, which fetches `<base>/<version>/<asset>` and `<base>/<version>/SHA256SUMS`;
-a renamed asset is a broken installation, so the tool refuses a version that is not a `vX.Y.Z` tag rather
-than sanitising it. Verify a directory the way an operator would:
+The names are a contract with `uv.sh` and `mn.sh`, which fetch
+`<base>/<version>/termit_<version>_linux_<arch>.tar.gz`, verify it against `<base>/<version>/SHA256SUMS`
+and unpack it; a renamed archive is a broken installation, so the tool refuses a version that is not a
+`vX.Y.Z` tag rather than sanitising it. The archive carries its own `SHA256SUMS` and the files are packed
+with the modes they need, so an unpacked tree can be checked with `sha256sum -c` before anything is
+installed. Verify a directory the way an operator would:
 
 ```bash
-cd dist/v0.4.1 && sha256sum -c SHA256SUMS
+cd dist/<version> && sha256sum -c SHA256SUMS
 ```
 
-There are deliberately no tarballs: one artifact per platform, verified by digest, is what the installer
-consumes, and a tarball adds an unpacking step that protects nothing. The build is reproducible given the
-same toolchain, commit and `--date`:
+The archive is gzip-compressed on purpose: zstd would be smaller, but a minimal Debian image has no `zstd`
+binary, and an installer that needs a package before it can install is a worse trade than a few megabytes.
+The build is reproducible given the same toolchain, commit and `--date`:
 
 ```bash
-go run ./deploy/release --version v0.4.1 --out /tmp/a --commit "$(git rev-parse --short HEAD)" --date 2026-11-10T00:00:00Z
-go run ./deploy/release --version v0.4.1 --out /tmp/b --commit "$(git rev-parse --short HEAD)" --date 2026-11-10T00:00:00Z
-diff /tmp/a/v0.4.1/SHA256SUMS /tmp/b/v0.4.1/SHA256SUMS
+go run ./deploy/release --version vX.Y.Z --out /tmp/a --commit "$(git rev-parse --short HEAD)" --date 2026-11-10T00:00:00Z
+go run ./deploy/release --version vX.Y.Z --out /tmp/b --commit "$(git rev-parse --short HEAD)" --date 2026-11-10T00:00:00Z
+diff /tmp/a/<version>/SHA256SUMS /tmp/b/<version>/SHA256SUMS
 ```
 
 Publishing is a tag push on `main`, after the branch process in `docs/RELEASE.md` §1 has put a tested tree there:
@@ -1108,18 +1348,19 @@ can do the same by hand with `gh release create` and the files from `dist/<versi
 files, so nothing depends on the workflow.
 
 Before that tag exists, a `release/<version>` branch is built by hand:
-`gh workflow run release.yaml --ref release/v0.4.1 -f publish_prerelease=true`. The workflow numbers the
+`gh workflow run release.yaml --ref release/<version> -f publish_prerelease=true`. The workflow numbers the
 build itself: the pre-release is `v<version>p<n>`, `n` being one more than the highest `v<version>p*` tag
-that already exists, so the first build of `0.4.1` is `v0.4.1p1` and the counter never resets for that
-version. The artifacts carry that same version — installed with `sh uv.sh --version v0.4.1p1` — and the
-body is the `0.4.1` section of the changelog, because a section per build would be noise. That is how
+that already exists, so the first build of a version is `vX.Y.Zp1` and the counter never resets for that
+version. The artifacts carry that same version — installed with `sh uv.sh --version vX.Y.Zp1` — and the
+body is that version's section of the changelog, because a section per build would be noise. That is how
 testers get a build without anything being published from `dev` or `main`.
 
 A **release** body is longer. Versions handed out only as pre-releases were never installed by a
 participant, so the body of the next release counts back to the last one that was:
-`go run ./deploy/release --version v0.4.1 --notes --since v0.4.0` prints the `0.4.1` section and stops at
-`0.4.0`. The workflow works the `--since` value out itself — the newest GitHub release not flagged
-pre-release — so nobody has to remember which version participants last saw. `--since` refuses a version
+`go run ./deploy/release --version vX.Y.Z --notes --since vX.Y.Z` prints the section of the version it
+was asked for and stops at the one `--since` names. The workflow works that value out itself — the
+newest GitHub release not flagged pre-release — so nobody has to remember which version participants
+last saw. `--since` refuses a version
 the changelog has no section for, and one that is not older than the release being cut: a typo must not
 silently publish everything or nothing.
 
@@ -1294,8 +1535,9 @@ table applied, a refresh writes the file and leaves the kernel alone.
 ### 13.6 The management server
 
 The server can carry the same table, with its own name and ports. The commands are the same with a
-different binary, minus the two things a server does not have: no access log to count 4xx answers (its
-admin API is rate-limited instead) and no proxy core to sniff.
+different binary. The server is its own web server, so it writes what nginx writes on a node: every 4xx
+answer becomes one line in `/var/lib/termit/mn/failures.log`, and the guard counts that file with the same
+ladder it applies to a node's log. What it does not have is a proxy core to sniff.
 
 ```bash
 termit-mn firewall status|on|off|confirm|rollback|refresh|restore

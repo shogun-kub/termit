@@ -3,6 +3,220 @@ What each release changed, written for the people who run Termit. Newest first;
 carries every section back to the last release: the versions in between were handed out only as
 pre-releases, and whoever installs the release skipped them.
 
+## 0.8.0 — 2026-12-07
+
+### Added
+
+- **The menu picks where the WARP tunnel lives.** *Network → egress (WARP) → tunnel* asks which of the
+  three transports to use — `wireguard` inside the core, `proxy` through warp-cli, `usque` through the
+  MASQUE sidecar — and converges with `init --warp-transport`. The flag existed since the sidecar
+  arrived, but the menu offered only the mode and the rotation, and `docs/guide/menu.md` neither listed
+  it nor explained its absence.
+
+- **The management server bans what hammers its URLs.** A node's guard reads nginx's access log; the
+  server is its own web server, so it now writes every 4xx answer to
+  `/var/lib/termit/mn/failures.log` in the same shape, and `termit-mn guard` counts that file with the same
+  ladder: ten refusals from one source inside five minutes earn a five-minute ban in `inet termit_mn`, and
+  a repeat doubles it up to an hour. A wrong subscription token, a mistyped path and a scanned port now get
+  the same answer, and the ban lives in nftables, so the source stops reaching the TLS listener at all. A
+  per-source budget stops a flood from becoming a flood on disk, and a subscription token never reaches the
+  log. The budget on `/sub` that was counted per token gained a per-address one too: a guesser changes the
+  token with every request, and the old counter never fired. A node the operator disabled is the one
+  exception: its link is a real token, so the client still gets 404, and that refusal is never counted. A
+  rotated link is the opposite by design: rotation is what cuts off whoever still holds the old one, so its
+  404 is counted like any guess.
+
+- **Both binaries complete their own command lines.** `termit-uv completion bash|zsh` and
+  `termit-mn completion bash|zsh` write a script with the commands, their subcommands and the flags each
+  one takes; source it from a shell start-up file, or drop it where that shell looks for completions. The
+  script is built from the same command tree the help prints, so a new command reaches completion together
+  with the help, and the flag table is held to the flag declarations in the source by a test that reads it
+  rather than running a command.
+
+- **The second vantage is visible without reading a journal.** `termit-mn status` prints `vantage: mn2 for
+  node1.example.com`, or `vantage: none — a node only this server cannot reach stays unreachable`, so an
+  operator looking at a node's failure knows whether anything else was watching it; the line is
+  configuration, and `uv show` stays the live answer. `/metrics` counts the checks a peer answered under
+  `termit_mn_probe_vantage_total{vantage="mn2"}`, so a delegation that stopped producing verdicts is a flat
+  series on a dashboard.
+
+- **A server can ask a peer on another network about a node it cannot reach.** `prober.vantage` names one
+  peer from `mesh.peers` and the domains it is asked about; on `POST {prefix}/peer/probe` that peer runs
+  its own prober against one target and answers with what it saw and when. The home server asks only after
+  its own attempts failed, and an `ok` from the other side overrules the local failure, so a blocked path
+  no longer blocks the node. `termit-mn uv show` prints `last probe: … ok via mn2` when the verdict came
+  from elsewhere, and a peer that does not answer — or answers from an old cycle — changes nothing. It is
+  a delegation: only the home server writes state, and the credential is the mesh one replication already
+  uses.
+
+- **The management server measures where a node's traffic actually leaves from.** On every probe cycle it
+  fetches Cloudflare's trace through the node's own tunnel and records the address the request arrived from
+  and whether WARP carried it — the same evidence a client would produce, not the node's word. `termit-mn uv
+  show` prints it beside what the node says its configuration asks for, so a tunnel that died and fail-open
+  that sent traffic out directly reads as `direct … but the node is configured for warp` instead of looking
+  healthy. A node that could not be measured prints nothing: unknown is not direct. Schema 11 stores the
+  fact, the exit address and the intention; the journal carries them to a replica.
+
+- **A node can serve its profile over WebSocket as well as XHTTP.** A client that cannot read the XHTTP
+  profile — stock sing-box above all — has a second way in once the node is asked for it:
+  `termit-uv init --profile-ws` serves the same node, certificate and client credential at `/ws/<hash>/`
+  from an inbound of its own, reports it at the next sync, and the subscription then carries a second
+  `vless://` link with `type=ws`. It is off by default: the rendering costs a second inbound and a second
+  nginx location, and the core itself marks its WebSocket transport deprecated. The path is derived from
+  the node's XHTTP path, not stored, so nothing new is minted and a re-run converges.
+
+- **A replica can drop its copy of a node another server homes.** `termit-mn uv forget --force <id|domain>`
+  deletes this server's record of a node whose home is a peer — nothing is journaled, because this server
+  never announced the row, and the peer keeps its authority. It is the repair for a domain held twice (a node
+  re-enrolled on both sides of an outage): the peer's next entry for that node is then applied instead of
+  colliding with what was left behind. A row this server homes is refused; that one is `uv rm` then
+  `uv forget`.
+
+- **The master key can come from the environment.** `serve` (and `init`) read `TERMIT_MN_MASTER` first — hex, 32+ bytes, the shape `systemd-creds` hands over — and fall back to `master_key_file`. A standby can therefore be given the key without ever writing it to disk, and `termit-mn status` prints which source this process used, so a host that is not ready to take over says so before the outage.
+
+- **The replication journal is pruned.** The daily retention pass keeps the newest 1000 entries of this server's own log and drops the rest; a peer further behind than that takes a snapshot, which is the path a new peer takes anyway. A replica keeps the cursor, not a copy of a peer's log, so the table only ever holds one log.
+
+- **A replica can take over the nodes of a home that never comes back.** `termit-mn home adopt --from <peer>`
+  makes this server the home of every node that peer homed (or one, with `--uv`). No cooperation is needed:
+  the replica already holds the rows and the agent keys, sealed with the shared master key, so the nodes keep
+  working without a visit — point the mesh's name at this server and their next sync lands here. It raises
+  `home_term`, and it refuses while the old home still answers: an alive home means `home handoff`, not a
+  rescue. A home that returns later pulls the adoption and stops writing the row. Nodes enrolled on the old
+  home after this server's last pull are unknown here and have to enroll again.
+
+- **A node can be moved to another management server.** `termit-mn home handoff --uv <id or domain> --to
+  <peer>` moves one node inside the mesh: the target must be within `mesh.lag_max` journal entries of the old
+  home (or `--force` says you accept that a node enrolled since its last pull has to re-enroll), it takes the
+  row over with a new agent key and a `home_term + 1` that orders every later merge, and the command prints
+  the key once. The old home records the same home and term without journaling — the change is announced by
+  the new home's journal. An event that still claims an older term is skipped with the cursor advancing, so a
+  server returning from a partition cannot undo a handoff it missed. Schema 9 adds `home_term`.
+
+- **A node whose home server is down keeps working through a replica.** A second management server in the
+  mesh answers such a node with the last desired state it holds, marked `read_only` in the response and in
+  `termit-uv sync`'s output, and keeps the node's report. Its puller posts that report to the home, which
+  applies it exactly as if the node had synced there — and ignores a report older than what it already
+  knows, so a queue from an outage cannot rewind a row. The report is refused for a node the receiver does
+  not home. Schema 8 adds `mesh_report`.
+
+- **A second management server can hold a copy of the registry.** `mesh:` in `config.yaml` names the peers;
+  each pulls the other's journal over HTTPS (a snapshot first, the journal after, a snapshot again across a
+  pruned gap) and applies it in one transaction, so a node enrolled on one server is in the other's
+  subscriptions within `pull_every`. The credential is an HMAC of the master key, derived rather than
+  stored, and the two replication endpoints are read-only. `termit-mn status` shows each peer, how far
+  behind it is, and whether this server holds the key. A replica refuses any write to a row another server
+  homes, and its scheduler no longer probes those rows. The rest of the mesh — a node syncing to a replica
+  while its home is away, `home handoff`, adoption and the quorum gate on a credential epoch — is in the
+  entries below; [`docs/OPERATIONS.md`](docs/OPERATIONS.md) §3.4 is the runbook and
+  [`docs/MN-API.md`](docs/MN-API.md) §3.5 is the wire.
+
+- **The menu reaches two commands it could not before.** `termit-mn` gains "check for an update"
+  (`update --check`): asking whether a newer release exists no longer means agreeing to install it.
+  `termit-uv` gains "run one agent cycle" (`agent --once`): a self-check and a sync without waiting for
+  the timer. Every other command the help lists was already reachable; the exceptions that remain (the
+  commands a systemd unit runs, `version`, and the menu itself) are listed with their reasons in
+  `docs/guide/menu.md`, and a test fails when a documented command is in neither place.
+
+- **The server backs its registry up before it updates.** `termit-mn update --apply` writes a `termit-mn
+  backup` archive before it replaces the binary, prints the path, and refuses to go on if it cannot. A
+  schema migration moves the database forward and the previous binary then refuses a file it did not
+  write, so the archive — not `termit-mn.prev` — is what a failed upgrade rolls back to. `mn.sh` does the
+  same on an upgrade.
+
+- **The server can declare the oldest node build it supports.** `min_agent_version: v0.7.0` in the
+  server's configuration travels in every sync answer; a node below it prints one line in `termit-uv
+  status` and a warning in the `doctor` report, and keeps serving. Nothing is refused: an old build is a
+  node to upgrade, not a node to drop, and a refusal keyed on the server's word can strand a healthy box.
+  The value is read at startup, like the enrollment rule, and a server that names no floor sends nothing.
+
+- **The WARP tunnel can restart on a schedule.** `warp.restart_every: 6h` writes `RuntimeMaxSec=` into
+  the unit that carries the tunnel — the core's on `wireguard`, where a restart re-establishes the
+  WireGuard handshake and every proxied connection reconnects; the MASQUE sidecar's on `usque`. A tunnel
+  that has run for hours ages: the first request after an idle period can take seconds, and a fresh
+  process bounds the damage. Off by default; refused on `proxy`.
+
+### Changed
+
+- **Every menu label starts with a capital.** The screen mixed both spellings — `State` and `Network`
+  above entries reading `show` and `rotate` — and nothing said which was right, so a new entry could go
+  either way. Both catalogs now capitalise every label, the chrome included (`← Back`, `Quit`), in
+  English and in Russian; a test walks both catalogs, so the next label added cannot drift.
+
+- **A release is one archive per architecture.** `termit_<version>_linux_<arch>.tar.gz` holds both
+  binaries, the two bootstrap scripts, the server's units and a `SHA256SUMS` that covers them. The release
+  page carries the two archives, the two scripts and one `SHA256SUMS` instead of fourteen loose files.
+  `uv.sh` and `mn.sh` download the archive, check it against the release's `SHA256SUMS` and unpack it;
+  an unpacked archive installs offline from the directory it made (`./uv.sh --version v…`).
+  `termit-uv upgrade` and `termit-mn update --apply` take the binary out of the same archive, so a binary
+  is published in one place and one digest covers it.
+
+- **The menu says what the documents say.** The node menu's membership group is «Прокси-сеть» instead
+  of «Меш», and the ban menu says «бан» where the node state says «блокировка»: one word used to mean
+  both the engine's bans and a blocked node.
+
+- **A live node can take the agent key a new home issued.** `termit-uv agentkey --install <file>` writes the
+  key into the node's state and prints the identity it left and the one it took, so `termit-mn home handoff`
+  can be finished on a node that is serving: give it the key, point it at the new home with `termit-uv init
+  --mn <url>`, sync. The file must be 0600 and the node must already have an identity; the old key stops
+  working at once, which is why the command names both. The menu has the same entry under *Node*, and the
+  handoff command now prints the two commands to run instead of naming `init --relocate`, which refuses a
+  live node.
+- **The pair credentials can be rotated: `termit-mn epoch rotate`.** One command moves every node to `credential_epoch + 1`, and every pair is re-derived from the master key, the two ids and the epoch — so a leak of the master key or a node's credentials is answered without touching a node's identity or agent key. It is gated on the mesh being whole: every configured peer is asked its epoch first, and a peer that does not answer (or one already ahead) stops it with nothing changed. The rotation is one journal entry, applied by every server with one statement; the mesh digest includes the epoch, so nodes resync within one poll instead of a day, and `termit-mn status` prints the epoch so two servers that disagree are visible. The menu has the same entry under Service, with a warning about the window: until both ends of a pair have synced, that pair carries nothing.
+
+- **`credential_epoch` is pinned as a migration, not a field.** A test runs every operator write — a state
+  change, transports, a key or token rotation, a pin, a sighting, a schedule, a relocation — and fails if the
+  epoch moves; handoff and adoption are covered too. The epoch only ever moves through `epoch rotate`, which
+  waits for every configured management server (the quorum gate `IMPLEMENTATION_PLAN.md` §5.2.1 asks for).
+
+### Fixed
+
+- **A clean install with the QUIC transport no longer fails on its own certificate.** The transport's
+  config names `tls.cert`, and Hysteria2 reads the whole file before it listens, so the trial start that
+  validates it ran against a `fullchain.pem` the same install had not issued yet:
+  `invalid config: tls.cert: stat /var/lib/termit/uv/certs/fullchain.pem: no such file or directory`, and
+  the first `init` on a fresh node stopped there. The step now runs after the certificate step.
+
+- **A failed check reaches `uv show` with its class and its latency.** The check row had no wire tags, so the
+  admin socket sent Go field names while the CLI decoded snake_case: every failed check printed `failed ()`
+  and no check printed how long it took. The row carries the shape the CLI reads, and a test pins it.
+
+- **The registry stores what a node announced, not what it would get by default.** A node that reported no
+  renderings was recorded as serving `xhttp`, the kind's effective default, so the server's copy of "what
+  this node serves" disagreed with the node's own report. The stored set is now the announced one, and a
+  test holds it.
+
+- **The MASQUE sidecar rebuilds a lost tunnel by itself.** `termit-usque.service` now runs
+  `usque socks … --always-reconnect`. A tunnel lost while nothing was flowing used to wait for the next
+  request, and a sidecar whose state machine still believed the old session was open answered every new
+  request from a dead connection: `warp status` said `egress: unavailable`, the core fell back to direct,
+  and the node kept serving with its own address on the wire until the sidecar was restarted. With the
+  flag the tunnel is re-established on loss, idle or not.
+
+- **A node is homed by the server that enrolled it.** A row created by `enroll` (or by redeeming an invite)
+  was stored with an empty home, and an empty home means "this server" to every ownership check: a replica
+  that pulled such a row answered for the node and wrote it, so one node had two authorities. The row now
+  names the server that created it, and `uv show` prints the `home:` line again.
+
+- **One stale id does not stop replication.** A replica that homed a node under an id its peer did not have,
+  while the peer held its own record for the same domain (a node re-enrolled on both sides of an outage),
+  hit the domain index on write; the whole batch failed and the cursor stopped there, so every later entry
+  from that peer queued behind it and the mesh stopped learning. The foreign row is now skipped the way a
+  superseded one is — the local record stays, the cursor advances — and an operator decides which record is
+  real. The way out of two records for one domain is to free both and enroll once.
+
+- **An operation that contacts a peer answers instead of timing out.** `epoch rotate`, `home handoff` and
+  `home adopt` ask the other server before they act, and the admin socket answers within 30 seconds. A peer
+  that stopped answering used to consume that whole budget, so the operator got `i/o timeout` on the socket —
+  which says nothing about whether the operation ran. A peer request made from an admin operation now has its
+  own 10-second bound, so the refusal arrives as a refusal, and the drill that cuts the link between two live
+  servers asserts exactly that.
+
+- **The WARP health probe speaks the tunnel's family.** It fetched a dual-stack name, which resolves to
+  IPv6 on most hosts; a tunnel that carries only IPv4 could not carry it, the probe failed, and the
+  balancer read that as "WARP is down" and sent every proxied flow direct — the node looked up while
+  revealing its own address. The probe now fetches the family's address literal (`1.1.1.1` or its IPv6
+  twin), and `warp status` and `doctor` fetch the same one.
+
 ## 0.7.0 — 2026-11-27
 
 ### Added
@@ -142,5 +356,3 @@ pre-releases, and whoever installs the release skipped them.
   space is `%20`, and the page printed it verbatim: `then5.bookinet.ru%20(QUIC)`. The fragment is decoded for
   display now — which also restores the `(degraded)` marker, because that suffix arrives encoded too, so a
   degraded peer was not being marked on the page at all.
-
-## 0.5.2 — 2026-11-22

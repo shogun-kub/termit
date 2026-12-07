@@ -10,6 +10,7 @@ package metrics
 import (
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -47,6 +48,9 @@ type Registry struct {
 	buckets  [len(checkBuckets) + 1]uint64
 	checkSum float64
 	checkN   uint64
+	// vantages counts the checks a peer answered, by peer name. Only a peer that answered appears: a
+	// series that never exists says "no delegation" better than a series that is always zero.
+	vantages map[string]uint64
 }
 
 // New returns an empty registry. started is when the server began serving, and becomes the uptime
@@ -106,6 +110,21 @@ func (r *Registry) ObserveCheck(result string, took time.Duration) {
 		}
 	}
 	r.buckets[len(checkBuckets)]++
+}
+
+// ObserveVantage records one check whose verdict came from a peer: the delegation of §5.2.4, counted
+// where an operator watches it instead of in a log line nobody greps. An empty name is this process
+// answering, and it is not recorded: the checks_total counter already says that.
+func (r *Registry) ObserveVantage(peer string) {
+	if peer == "" {
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.vantages == nil {
+		r.vantages = make(map[string]uint64, 2)
+	}
+	r.vantages[peer]++
 }
 
 // Snapshot is the part of the report the registry cannot know: it comes from the database and from
@@ -183,6 +202,18 @@ func (r *Registry) Write(w io.Writer, snap Snapshot) {
 	for i, result := range []string{ResultOK, ResultFailed, ResultUnknown, ResultError} {
 		fmt.Fprintf(w, "termit_mn_checks_total{result=\"%s\"} %d\n", result, checks[i].Load())
 	}
+
+	fmt.Fprint(w, "# HELP termit_mn_probe_vantage_total Checks a peer on another network answered, by peer.\n# TYPE termit_mn_probe_vantage_total counter\n")
+	r.mu.Lock()
+	peers := make([]string, 0, len(r.vantages))
+	for peer := range r.vantages {
+		peers = append(peers, peer)
+	}
+	slices.Sort(peers)
+	for _, peer := range peers {
+		fmt.Fprintf(w, "termit_mn_probe_vantage_total{vantage=\"%s\"} %d\n", label(peer), r.vantages[peer])
+	}
+	r.mu.Unlock()
 
 	r.writeHistogram(w)
 }

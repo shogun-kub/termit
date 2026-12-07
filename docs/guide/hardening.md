@@ -164,11 +164,17 @@ The server carries the same table under its own name, `inet termit_mn`, publishi
 The commands are the same with a different binary: `termit-mn firewall`, `termit-mn bans`,
 `termit-mn guard`.
 
-Two differences: the server has no web access log to count 4xx answers (its admin API is rate-limited
-instead, and the guard counts scans only), and its units are plain files in `deploy/systemd` rather than
-generated ones. That is why `termit-mn firewall on` refuses until the rollback timer is installed: an
-apply with no way back is worse than a refused command. The units travel beside `termit-mn` in the
-release, and `docs/OPERATIONS.md` §13.6 has the install lines.
+Two differences: the server writes its own failure log instead of reading nginx's — every 4xx answer
+becomes one line in `/var/lib/termit/mn/failures.log`, and the guard counts it with the same ladder — and
+its units are plain files in `deploy/systemd` rather than generated ones. That is why `termit-mn firewall
+on` refuses until the rollback timer is installed: an apply with no way back is worse than a refused
+command. The units travel beside `termit-mn` in the release, and `docs/OPERATIONS.md` §13.6 has the
+install lines.
+
+A node the operator disabled is the exception: its link is a real token, so the client still gets its 404
+and the ban engine never counts it. Rotation is the opposite by design: it exists to cut off whoever
+still holds the old link, so a client left polling a rotated or mistyped link is banned like a guesser,
+the ban is short, and a fresh link is the fix.
 
 ## What it does not do
 

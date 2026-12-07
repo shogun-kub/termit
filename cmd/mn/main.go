@@ -5,6 +5,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 
 	"github.com/shogun-kub/termit/internal/termui"
@@ -55,6 +56,10 @@ func run(args []string, stdout, stderr *os.File) int {
 		return runUV(args[1:], stdout, stderr)
 	case "sub":
 		return runSub(args[1:], stdout, stderr)
+	case "home":
+		return runHome(args[1:], stdout, stderr)
+	case "epoch":
+		return runEpoch(args[1:], stdout, stderr)
 	case "backup":
 		return runBackup(args[1:], stdout, stderr)
 	case "restore":
@@ -77,6 +82,8 @@ func run(args []string, stdout, stderr *os.File) int {
 		return runGuard(args[1:], stdout, stderr)
 	case "admin":
 		return runAdmin(args[1:], stdout, stderr)
+	case "completion":
+		return runCompletion(args[1:], stdout, stderr)
 	case "update":
 		return runUpdate(args[1:], stdout, stderr)
 	case "menu":
@@ -90,7 +97,9 @@ func run(args []string, stdout, stderr *os.File) int {
 	}
 }
 
-func usage(w *os.File) {
+// usage prints the command list. It takes a writer rather than a file so a test can read the list and
+// hold the menu to it: every command here is either a menu entry or explained where it is not.
+func usage(w io.Writer) {
 	fmt.Fprint(w, `termit-mn — Termit management server and admin CLI
 
 Usage:
@@ -108,8 +117,11 @@ Admin:
   check        run health checks now (one node, or the whole mesh with --all)
   policy       read and change scheduler thresholds
   admin        rotate the admin token (the credential every admin command uses)
+  completion   write a bash or zsh completion script
   update       replace the binary with the newest release; --check reports, --apply installs and restarts
-  sub          show and rotate subscription tokens
+  sub          rotate the subscription token of one node
+  home         hand a node over to another server, or adopt a gone server's nodes
+  epoch        re-key every pair credential in the mesh (the one rotation there is)
   status       show server, nodes and the check schedule
 
 Hardening:

@@ -22,7 +22,9 @@ import (
 	"github.com/shogun-kub/termit/internal/mn/config"
 	"github.com/shogun-kub/termit/internal/mn/dns"
 	"github.com/shogun-kub/termit/internal/mn/enroll"
+	"github.com/shogun-kub/termit/internal/mn/mesh"
 	"github.com/shogun-kub/termit/internal/mn/metrics"
+	"github.com/shogun-kub/termit/internal/mn/probe"
 	"github.com/shogun-kub/termit/internal/mn/sched"
 	"github.com/shogun-kub/termit/internal/mn/server"
 	"github.com/shogun-kub/termit/internal/mn/store"
@@ -85,6 +87,7 @@ func runServe(args []string, stdout, stderr io.Writer) int {
 	}, db, schedulerProber, newCertChecker(cfg))
 	scheduler.PolicyFn = policyFromSettings(cfg, db)
 	scheduler.Metrics = registry
+	scheduler.Vantage = vantageFor(cfg, mustMasterKey(cfg, logger), logger)
 
 	mask, err := decoySite(ctx, cfg, db)
 	if err != nil {
@@ -93,7 +96,7 @@ func runServe(args []string, stdout, stderr io.Writer) int {
 	}
 	logger.Info("masking site ready", "template", mask.Template, "digest", mask.Digest[:12])
 
-	handler, err := buildHandler(cfg, db, logger, registry, proberInfo, mask)
+	handler, err := buildHandler(cfg, db, logger, registry, proberInfo, mask, schedulerProber)
 	if err != nil {
 		fmt.Fprintf(stderr, "termit-mn serve: %v\n", err)
 		return exitFailure
@@ -118,6 +121,7 @@ func runServe(args []string, stdout, stderr io.Writer) int {
 		if err == nil {
 			adminService.Master = mustMasterKey(cfg, logger)
 			adminService.Runner = scheduler
+			adminService.Mesh = cfg.Mesh
 			// The dashboard's server block: what this process is, and whether its checks can run.
 			adminService.Server = admin.ServerInfo{
 				Domain:        cfg.Domain,
@@ -128,6 +132,9 @@ func runServe(args []string, stdout, stderr io.Writer) int {
 				SchemaVersion: store.SchemaVersion,
 				ProberUp:      proberInfo.Up,
 				ProberDetail:  proberInfo.Detail,
+				// Where the key came from, not just whether it exists: a standby keeps it on disk, a host
+				// that must not take over is given nothing, and an operator has to be able to tell.
+				MasterKeySource: masterKeySource(cfg, logger),
 			}
 		}
 		if err != nil {
@@ -140,6 +147,19 @@ func runServe(args []string, stdout, stderr io.Writer) int {
 				logger.Error("admin socket stopped", "err", err)
 			}
 		}()
+	}
+
+	// Replication with the peer management servers, if the configuration names any. A single-server
+	// install has no peers and pays nothing but this check.
+	if len(cfg.Mesh.Peers) > 0 {
+		puller := &mesh.Puller{
+			Store:     db,
+			Mesh:      cfg.Mesh,
+			MasterKey: mustMasterKey(cfg, logger),
+			Logger:    logger,
+		}
+		logger.Info("mesh: pulling", "peers", len(cfg.Mesh.Peers), "every", cfg.Mesh.PullEveryInterval())
+		go puller.Run(ctx)
 	}
 
 	// Retention runs in the server because nothing else is running: probe results are telemetry and age
@@ -230,7 +250,8 @@ func listen(cfg *config.Config, logger *slog.Logger) (net.Listener, error) {
 
 // buildHandler wires the HTTP surface: the enrollment service needs a store, resolvers and a prober.
 func buildHandler(cfg *config.Config, db *store.Store, logger *slog.Logger,
-	registry *metrics.Registry, proberInfo proberState, mask *decoy.Site) (http.Handler, error) {
+	registry *metrics.Registry, proberInfo proberState, mask *decoy.Site,
+	schedulerProber sched.Prober) (http.Handler, error) {
 	resolvers := []enroll.Resolver{dns.System{}}
 	if cfg.DNS.Secondary != "" {
 		resolvers = append(resolvers, dns.Server{Addr: cfg.DNS.Secondary})
@@ -256,37 +277,75 @@ func buildHandler(cfg *config.Config, db *store.Store, logger *slog.Logger,
 		return nil, err
 	}
 	return server.New(server.Options{
-		Store:          db,
-		Enrollment:     service,
-		Domain:         cfg.Domain,
-		APIPrefix:      cfg.APIPrefix,
-		Logger:         logger,
-		Attempts:       cfg.Enrollment.Attempts,
-		Window:         time.Duration(cfg.Enrollment.WindowSeconds) * time.Second,
-		MasterKey:      masterKey,
-		CheckInterval:  cfg.Policy.CheckInterval,
-		SyncInterval:   cfg.Policy.SyncInterval,
-		MinSyncDelay:   2 * time.Hour,
-		MeshPoll:       cfg.Policy.MeshPollInterval(),
-		Fragment:       cfg.Subscription.Fragment,
-		RecordFragment: cfg.Subscription.RecordFragment,
-		FragmentParam:  cfg.Subscription.HappFragment,
-		Metrics:        registry,
-		ProberUp:       proberInfo.Up,
-		CertPath:       filepath.Join(cfg.CertDir(), "fullchain.pem"),
-		Decoy:          mask,
+		Store:           db,
+		Enrollment:      service,
+		Domain:          cfg.Domain,
+		APIPrefix:       cfg.APIPrefix,
+		Logger:          logger,
+		Attempts:        cfg.Enrollment.Attempts,
+		Window:          time.Duration(cfg.Enrollment.WindowSeconds) * time.Second,
+		MasterKey:       masterKey,
+		CheckInterval:   cfg.Policy.CheckInterval,
+		SyncInterval:    cfg.Policy.SyncInterval,
+		MinSyncDelay:    2 * time.Hour,
+		MinAgentVersion: cfg.MinAgentVersion,
+		MeshPoll:        cfg.Policy.MeshPollInterval(),
+		Fragment:        cfg.Subscription.Fragment,
+		RecordFragment:  cfg.Subscription.RecordFragment,
+		FragmentParam:   cfg.Subscription.HappFragment,
+		Metrics:         registry,
+		ProberUp:        proberInfo.Up,
+		// The peer endpoint answers with this process's own prober, one target at a time.
+		Prober: func(ctx context.Context, target probe.Target) (probe.Result, error) {
+			results, err := schedulerProber.Probe(ctx, []probe.Target{target})
+			if err != nil {
+				return probe.Result{}, err
+			}
+			if len(results) == 0 {
+				return probe.Result{}, errors.New("the prober returned no result")
+			}
+			return results[0], nil
+		},
+		CertPath: filepath.Join(cfg.CertDir(), "fullchain.pem"),
+		Decoy:    mask,
+		// Four lines per refusal the guard wants: a threshold raised in the configuration still gets
+		// enough input, and the per-source budget still bounds the file.
+		FailureLog:    failureLogPath(cfg),
+		FailureLines:  4 * cfg.Security.Guard.Path404.Attempts,
+		FailureWindow: cfg.Security.Guard.Path404.Window.Std(),
 	})
+}
+
+// failureLogPath hands the server a refusal log only when the guard will read it: a file nobody reads is
+// a file that only grows.
+func failureLogPath(cfg *config.Config) string {
+	if !cfg.Security.Guard.Enabled {
+		return ""
+	}
+	return cfg.FailuresPath()
 }
 
 // mustMasterKey reads the master key once at startup. Without it neither enrollment nor sync can work,
 // so a failure here is a refusal to start rather than a degraded mode.
 func mustMasterKey(cfg *config.Config, logger *slog.Logger) []byte {
-	key, err := store.ReadMasterKey(cfg.MasterKeyFile)
+	key, source, err := resolveMasterKey(cfg)
 	if err != nil {
-		logger.Error("cannot read the master key", "path", cfg.MasterKeyFile, "err", err)
+		logger.Error("cannot read the master key", "path", cfg.MasterKeyFile, "env", masterKeyEnv, "err", err)
 		return nil
 	}
+	logger.Debug("master key loaded", "source", source)
 	return key
+}
+
+// masterKeySource names where the key came from, for the dashboard. An unreadable key is an empty source, not
+// a wrong one: `status` then says the process holds none, which is what it can act on.
+func masterKeySource(cfg *config.Config, logger *slog.Logger) string {
+	if _, source, err := resolveMasterKey(cfg); err == nil {
+		return source
+	} else {
+		logger.Debug("master key source unknown", "err", err)
+	}
+	return ""
 }
 
 // retention prunes on a daily tick. It runs once shortly after start as well, so a server that is
@@ -306,8 +365,14 @@ func retention(ctx context.Context, db *store.Store, logger *slog.Logger) {
 		if err != nil && ctx.Err() == nil {
 			logger.Warn("retention: audit", "err", err)
 		}
-		if checks > 0 || audit > 0 {
-			logger.Info("retention pruned", "checks", checks, "audit", audit)
+		// The journal is the one table that only grows while the mesh runs: a replica applies a peer's entry
+		// once and then has no use for it, and our own entries only serve a peer that is slightly behind.
+		journal, err := db.PruneJournal(ctx, store.KeepJournal)
+		if err != nil && ctx.Err() == nil {
+			logger.Warn("retention: journal", "err", err)
+		}
+		if checks > 0 || audit > 0 || journal > 0 {
+			logger.Info("retention pruned", "checks", checks, "audit", audit, "journal", journal)
 		}
 	}
 	select {

@@ -18,6 +18,14 @@ The user mixes Russian and English freely; read either, never ask which to use.
 A Russian question does not make the write-up Russian: investigate in whichever language is clearer,
 write the finding in English, explain it back in Russian.
 
+**Russian text is written with the Russian skills loaded.** Load `ru-text` before touching
+`docs/guide/ru/`, `README.ru.md`, `CHANGELOG.ru.md`, `docs/RUNBOOK.ru.md` or a Russian string in
+`internal/i18n`: its typography rules — guillemets, «ё» everywhere, a non-breaking space before
+every em dash, an en dash in ranges — apply to every Russian line, not only to the one being edited.
+Load `simplified-technical-russian` (УТР, ГОСТ Р 58049—2017) when a Russian page is written or
+rewritten, not for a one-word fix: it is about one meaning per word, active voice, direct word order
+and sentences under twenty words. The two answer different questions and neither replaces the other.
+
 ## 0. Read first
 
 | Document | Why |
@@ -144,7 +152,7 @@ go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0   # on
 go run ./cmd/uv --help                # and: go run ./cmd/mn init --domain mn.localhost --data-dir ./.dev/mn
 gofmt -l cmd internal deploy test     # must print nothing
 goimports -l cmd internal deploy      # must print nothing
-go run ./deploy/release --version v0.4.1 --out dist   # the release directory, as CI builds it
+go run ./deploy/release --version vX.Y.Z --out dist   # the release directory, as CI builds it
 go run ./deploy/clean                 # drop the artifacts and the scratch; --dry-run lists them first
                                       # cache flags, the scanner and the push setup: docs/MAINTENANCE.md
 ```
@@ -158,7 +166,7 @@ and `internal` into `.spike-out/tidy`, run `go mod tidy` there, copy `go.mod`/`g
 
 ### 4.3 Acceptance lab
 
-Three Debian machines over SSH (one MN, two UVs), optionally a fourth UV for the mesh tests. The lab is a
+Two Debian servers over SSH (an MN and, optionally, its replica) and two or three nodes. The lab is a
 manual gate, not part of `go test ./cmd/... ./internal/...`. What the tests read, where the coordinates
 live, the budget, what the lab cannot prove and the rules of engagement are in
 [`docs/LAB.md`](docs/LAB.md). The short version: `go test -tags=lab -count=1 ./test/lab`, coordinates in
@@ -231,9 +239,12 @@ investigated.
 ## 7. What a change must include
 
 See §10 for the list, and the checklist in `docs/RELEASE.md` §6 when the change goes into a release.
-Two rules it does not repeat: a golden-file update **only** when the generated config genuinely changed,
-with the reason in the commit; and no test that needs the public internet or the lab in the default
-`go test` run.
+Three rules it does not repeat: a golden-file update **only** when the generated config genuinely changed,
+with the reason in the commit; no test that needs the public internet or the lab in the default
+`go test` run; and a new or changed CLI command or flag reaches the menu, or its absence is stated with a
+reason in `docs/guide/menu.md` — the menu is a front end for the CLI, not a second, smaller one.
+`TestEveryDocumentedCommandIsInTheMenuOrExplained` in both binaries fails when a command is in neither
+place; the guide's "What the menu does not offer" is the other half of that contract.
 
 ## 8. Dependencies
 

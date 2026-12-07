@@ -28,14 +28,14 @@ a provisioning script is a hang, not a convenience.
 ```
 ┌──────────────────────────────────────────────────────────────────────┐
 │  Termit — node                                                       │
-│  termit-uv v0.4.1 (commit …, built …, api 1)                         │
+│  termit-uv vX.Y.Z (commit …, built …, api 1)                         │
 │                                                                      │
 │    domain        node-a.example.com                                  │
 │    identity      3f9c1a2b                                            │
 │    peer path     e9438a65                                            │
 │    serves        TLS/443 only                                        │
 │    egress        all via wireguard                                   │
-│    server        v0.7.0 (this node is behind)                        │
+│    server        vX.Y.Z (this node is behind)                        │
 │    peers         3 (1 degraded)                                      │
 │    sync          2h ago                                              │
 │    ✔ installed                                                       │
@@ -44,11 +44,14 @@ a provisioning script is a hang, not a convenience.
 │    2   Network              counters, WARP, the second transport     │
 │    …                                                                 │
 │    8   Help                 every command and flag                   │
-│    q   quit                                                          │
+│    q   Quit                                                          │
 │                                                                      │
 │  choose [1-8, q]:                                                    │
 └──────────────────────────────────────────────────────────────────────┘
 ```
+
+`vX.Y.Z` in the header is this node's build (`v0.7.0`, for example) and the `server` line is the
+management server's.
 
 Answer with the number or with the label — `1` and `State` are the same answer, because
 the label is what you are looking at. An empty line takes the default shown in brackets, `q` quits, and
@@ -87,7 +90,8 @@ runs.
 **Network** — *counters, WARP, the second transport*
 
 - `net` — sample the TCP counters: is the node dropping, or the path?
-- `warp` — show the egress, switch between `all`, `off` and `selected`, or rotate the device
+- `warp` — show the egress, switch between `all`, `off` and `selected`, choose where the tunnel lives
+  (`wireguard`, `proxy`, `usque`), or rotate the device
 - `transport` — turn Hysteria2 on UDP/443 on or off; the answer defaults to what the node already does
 
 **Clients** — *links, the client page, devices*
@@ -100,6 +104,7 @@ runs.
 
 - `sync` — fetch the peer set now instead of waiting for the daily sync
 - `sync --check` — report whether the running core matches the server
+- `agent --once` — one self-check and one sync, without waiting for the timer
 - `enroll` — join a mesh: the server URL and an invite code
 - `unblock` — ask the server to verify this node and let it back in
 
@@ -121,6 +126,8 @@ runs.
 - `upgrade` — install the release the server names; the previous binary stays beside it and comes back if
   the converge fails. Offered only when the server named a release that differs from this build.
 - `migrate --relocate` — move the node to another domain (Scenario C)
+- `agentkey --install <file>` — take the key a new home issued after `termit-mn home handoff`
+  (asks for the file and confirms; the old key stops working at once)
 - `uninstall` — asks twice, names what `--purge` takes
 
 **Help** — every command and flag.
@@ -131,7 +138,7 @@ Seven choices; `0` goes back up.
 
 **State** — *server, check, thresholds, the guard*
 
-- `status` — server, database, prober, node table
+- `status` — server, database, prober, queue, certificate, node table
 - `check now --all` / `check now <node>` — the whole mesh, or one node
 - `policy` — show thresholds, or change one
 - `guard status` — whether the ban engine runs, and what it banned
@@ -165,8 +172,41 @@ Seven choices; `0` goes back up.
 - `restore` — put the database and certificates back; asks for the archive and says the server must be stopped
 - `update` — install the newest published release and restart the server; asks first, keeps the previous
   binary beside it, and puts it back if the restart fails
+- `update --check` — ask GitHub whether a newer release exists; installs nothing
+- `home handoff` — hand one node over to another server in the mesh; asks which node and which peer, and
+  prints the node's new agent key once (the node cannot sync until it is installed)
+- `home adopt` — take over the nodes of a server that is gone for good; asks which peer, and refuses while
+  it still answers (that is a handoff, not a rescue)
+- `epoch rotate` — re-key every pair credential in the mesh; asks first, and needs every peer to answer (a
+  rotation on half a mesh is worse than none)
 
 **Help** — every command and flag.
+## What the menu does not offer
+
+Every command the help lists is reachable from the menu except the ones below. Each is either run by a
+systemd unit or answers a question no menu screen can ask, and each is a decision rather than an oversight:
+
+- `termit-uv agent` without `--once`, `termit-uv warp-relay`, `termit-uv guard run`, `termit-mn serve` and
+  `termit-mn guard run` — the units run them. `agent --once` is in the menu as *run one agent cycle*.
+- `termit-mn init` — a fresh server is installed by `mn.sh`; the menu runs on an installed one.
+- `firewall rollback` — the rollback timer runs it, and the command's own help says it is not for
+  interactive use.
+- `version` — printed in the header above every screen.
+- `menu` — it is the menu.
+- `completion` — it writes a script for the owner's shell, which lands in a start-up file once. Shell text
+  is not a menu action, and a menu screen that printed it would be a screen nobody could read.
+- `termit-mn uv forget --force` — the menu forgets a node that is already removed, after one confirmation.
+  `--force` drops this server's copy of a row another **server** homes: a repair for a mesh, done after
+  reading which of the two records is real, so it stays in the CLI where the id can be quoted.
+
+`TestEveryDocumentedCommandIsInTheMenuOrExplained`, in both binaries, fails when a command is in neither
+the menu nor this list. A new option therefore lands in the menu, or its reason lands here.
+
+- **The WebSocket rendering (`--profile-ws`).** A compatibility escape hatch for a client that cannot
+  read XHTTP, and the node serves it only when a person decides that client matters: it costs a second
+  inbound and a second nginx location, and the core marks the transport deprecated. A menu switch would
+  make it a thing to try, which is the wrong shape for it.
+
 ## Colour
 
 Colour is used when stdout is a terminal. `NO_COLOR=1` (any value) or `TERM=dumb` turns it off, and

@@ -49,11 +49,13 @@ var scratchKeep = map[string]bool{
 	".golangci":        true,
 	"lintcache":        true,
 	"lab.md":           true, // lab coordinates: never in the repository, never regenerable
+	"ru-glossary":      true, // the Russian terminology glossary and its scans, local-only
 	"lab-setup.md":     true, // how that lab is built from scratch, also local-only
 	"lab-termit.md":    true, // installing Termit on it, the way a participant would
 	"prod.md":          true, // the production mesh: coordinates, versions, what was observed there
 	"prod_known_hosts": true, // its host keys, pinned by OpenSSH
 	"mn-admin.token":   true, // the lab's admin credential
+	"mn2-admin.token":  true, // the second server's, which the replication drills need
 	"github-token":     true, // a personal access token for the GitHub API, for the logs of a failed release
 	"gh.js":            true, // the small API client the notes above tell you to run
 	"release-run.js":   true, // dispatches a pre-release and waits for it; OpenSSL TLS, see MAINTENANCE §4

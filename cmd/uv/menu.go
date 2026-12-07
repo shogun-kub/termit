@@ -276,6 +276,7 @@ func (a *application) menuEntries() []menuEntry {
 			return []menuEntry{
 				{labelKey: i18n.MenuSyncLabel, hintKey: i18n.MenuSyncHint, plan: fixed("sync")},
 				{labelKey: i18n.MenuDriftLabel, hintKey: i18n.MenuDriftHint, plan: fixed("sync", "--check")},
+				{labelKey: i18n.MenuAgentOnceLabel, hintKey: i18n.MenuAgentOnceHint, plan: fixed("agent", "--once")},
 				{labelKey: i18n.MenuEnrollLabel, hintKey: i18n.MenuEnrollHint, plan: a.planEnroll},
 				{labelKey: i18n.MenuUnblockLabel, hintKey: i18n.MenuUnblockHint, plan: fixed("unblock")},
 			}
@@ -301,6 +302,7 @@ func (a *application) menuEntries() []menuEntry {
 				{labelKey: i18n.MenuWizardLabel, hintKey: i18n.MenuWizardHint, plan: fixed("wizard")},
 				{labelKey: i18n.MenuUpgradeLabel, hintKey: i18n.MenuUpgradeHint, plan: a.planUpgrade},
 				{labelKey: i18n.MenuMigrateLabel, hintKey: i18n.MenuMigrateHint, plan: a.planMigrate},
+				{labelKey: i18n.MenuAgentKeyLabel, hintKey: i18n.MenuAgentKeyHint, plan: a.planAgentKey},
 				{labelKey: i18n.MenuUninstallLabel, hintKey: i18n.MenuUninstallHint, plan: a.planUninstall},
 			}
 		}},
@@ -313,6 +315,7 @@ func (a *application) menuEntries() []menuEntry {
 func (a *application) warpEntries() []menuEntry {
 	return []menuEntry{
 		{labelKey: i18n.SubWarpShowLabel, hintKey: i18n.SubWarpShowHint, plan: fixed("warp", "status")},
+		{labelKey: i18n.SubWarpTransportLabel, hintKey: i18n.SubWarpTransportHint, plan: a.planWarpTransport},
 		{labelKey: i18n.SubWarpAllLabel, hintKey: i18n.SubWarpAllHint, plan: fixed("warp", "mode", "all")},
 		{labelKey: i18n.SubWarpOffLabel, hintKey: i18n.SubWarpOffHint, plan: fixed("warp", "mode", "off")},
 		{labelKey: i18n.SubWarpSelectedLabel, hintKey: i18n.SubWarpSelectedHint, plan: a.planWarpSelected},
@@ -481,6 +484,40 @@ func (a *application) planWarpSelected(ui *termui.UI) ([][]string, error) {
 	return [][]string{{"warp", "mode", "selected", "--selected", domains}}, nil
 }
 
+// planWarpTransport picks where the tunnel lives. It runs `init` because that is the command that owns
+// the transport: it writes the key, rebuilds the units the transport needs and re-registers the device
+// where re-registration is what the change means.
+func (a *application) planWarpTransport(ui *termui.UI) ([][]string, error) {
+	tr := a.translator()
+	transports := []string{config.WarpTransportWireGuard, config.WarpTransportProxy, config.WarpTransportUsque}
+	items := []termui.Item{
+		{Label: tr.T(i18n.SubWarpTransportWireguardLabel), Hint: tr.T(i18n.SubWarpTransportWireguardHint)},
+		{Label: tr.T(i18n.SubWarpTransportProxyLabel), Hint: tr.T(i18n.SubWarpTransportProxyHint)},
+		{Label: tr.T(i18n.SubWarpTransportUsqueLabel), Hint: tr.T(i18n.SubWarpTransportUsqueHint)},
+	}
+	choice, err := ui.Menu(items)
+	if err != nil {
+		return nil, err
+	}
+	// Menu numbers its items, so the answer is the position of the transport in the list. The switch is
+	// confirmed because it re-converges the node and restarts its services, and a transport that cannot
+	// reach Cloudflare — usque on a network that blocks MASQUE, proxy without /dev/net/tun — leaves the
+	// node with WARP down until the next change.
+	for i, transport := range transports {
+		if choice == fmt.Sprint(i+1) {
+			sure, err := ui.Confirm(tr.Tf(i18n.PromptWarpTransport, transport), false)
+			if err != nil {
+				return nil, err
+			}
+			if !sure {
+				return nil, nil
+			}
+			return [][]string{{"init", "--warp-transport", transport}}, nil
+		}
+	}
+	return nil, nil
+}
+
 // planWarpRotate moves the node to a fresh WARP identity, which is what gets it out of an exit address
 // Cloudflare has started treating as suspicious.
 func (a *application) planWarpRotate(ui *termui.UI) ([][]string, error) {
@@ -539,6 +576,21 @@ func (a *application) planMigrate(ui *termui.UI) ([][]string, error) {
 		argv = append(argv, "--domain", domain)
 	}
 	return [][]string{argv}, nil
+}
+
+// planAgentKey installs an agent key a new home issued. It asks for the file and confirms, because the swap
+// takes effect at once: until the node syncs, it answers to nobody.
+func (a *application) planAgentKey(ui *termui.UI) ([][]string, error) {
+	tr := a.translator()
+	path, err := ui.Required(tr.T(i18n.PromptAgentKeyFile), "")
+	if err != nil {
+		return nil, err
+	}
+	sure, err := ui.Confirm(tr.T(i18n.PromptAgentKeyConfirm), false)
+	if err != nil || !sure {
+		return nil, err
+	}
+	return [][]string{{"agentkey", "--install", path}}, nil
 }
 
 // planCertificate renews the certificate, forcing a reissue when asked.

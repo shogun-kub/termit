@@ -39,15 +39,18 @@ sh uv.sh \
   --mn https://mn.example.com/6rfjdqfn5nno --invite ABCD-EFGH-IJKL
 ```
 
-Without `--version` the script installs the newest published release; `--version v0.4.1` pins the one
-you name, and a `v<version>p<n>` build is how a tester installs a pre-release.
+Without `--version` the script installs the newest published release; `--version vX.Y.Z` pins the
+one you name, and a `v<version>p<n>` build is how a tester installs a pre-release. `vX.Y.Z` is a
+release tag — `v0.7.0`, for example.
 
 `--mn` must be the URL the server printed at `termit-mn init`, **including the API prefix**:
 `https://mn.example.com/6rfjdqfn5nno`, not the bare host. The prefix is where the API lives, and a node
 given only the host reaches nothing — it will say so rather than reporting a bad invite.
 
-The script verifies the release checksum against `SHA256SUMS`, installs `termit-uv`, runs
-`termit-uv init` (which does the actual work) and then `termit-uv enroll` with your invite. `--mn`
+The script downloads the release archive for your architecture, verifies it against `SHA256SUMS`, unpacks
+it, installs `termit-uv`, runs `termit-uv init` (which does the actual work) and then `termit-uv enroll`
+with your invite. A release is one archive per architecture; unpack it and run `./uv.sh` from the
+directory it made, and the script installs from that tree without downloading anything. `--mn`
 reaches both: `init --mn` writes it to the configuration as `mn.url`, which is what the agent reads on
 every sync, and `enroll` uses it for the registration itself. Running `termit-uv enroll --mn URL`
 yourself later also records the URL when the configuration has none.
@@ -62,7 +65,7 @@ Useful variations:
 | let it ask instead of passing flags | `--wizard` — installs the binary, then runs `termit-uv wizard` |
 | see what would happen, change nothing | `--dry-run` |
 | a mirror or a local directory instead of GitHub | `--base-url https://mirror.example.com/termit` |
-| verify against a digest you have | `--sha256 <hex>` (or `--checksum-file SHA256SUMS`) |
+| verify against a digest you have | `--sha256 <hex>` (the binary; `--checksum-file SHA256SUMS` covers the archive) |
 | your own build, not a release | install the binary yourself and run `termit-uv init` |
 | opt out of WARP | `--no-warp`, later `termit-uv warp mode off` |
 | change how WARP carries traffic | `termit-uv init --warp-transport wireguard` (inside the core, TCP and UDP), `usque` (the MASQUE sidecar, TCP and UDP, for a box whose `warp-cli` cannot carry UDP) or `proxy` (the `warp-cli` sidecar, TCP only) |
@@ -164,11 +167,23 @@ termit-uv status
 # subscribe:  https://mn.example.com/sub/AbCdEf...
 ```
 
-Paste that URL into the client's "subscription URL" field. The core must speak XHTTP: Happ, v2rayNG,
-v2rayN, NekoRay (all on Xray) or `podkop-engine` on OpenWrt. Stock sing-box has no XHTTP — it silently
-falls back to plain VLESS, the node answers `400`, and the client reports `unknown version: 72` (`72` is
-`H`, the first byte of `HTTP/1.1`). For sing-box builds patched with XHTTP, add `/json`: the same peer
-list as a profile with a selector, a `direct` outbound and private ranges kept direct.
+Paste that URL into the client's "subscription URL" field. The core must read the profile: a core on Xray
+reads XHTTP — Happ, v2rayNG, v2rayN, NekoRay, or `podkop-engine` on OpenWrt. Stock sing-box has no XHTTP:
+unpatched it falls back to plain VLESS, the node answers `400`, and the client reports `unknown version:
+72` (`72` is `H`, the first byte of `HTTP/1.1`). Such a client needs the second rendering, and the node
+serves it only when asked:
+
+```bash
+termit-uv init --profile-ws     # serve the profile over WebSocket too; --no-profile-ws takes it away
+```
+
+The node then reports both renderings at its next sync, and the subscription carries a second link marked
+`(WS)`: the same node, the same credential and the same certificate over WebSocket, on a path of its own.
+Paste that one into a sing-box client. It is off by default because it costs a second inbound and a
+second nginx location, and because the core itself says its WebSocket transport is deprecated — enable it
+for the client that needs it, not for every node. For sing-box builds patched with XHTTP, or a client
+that wants rules, add `/json`: the same peer list as a profile with a selector, a `direct` outbound and
+private ranges kept direct.
 
 The client fetches the list again on its own schedule; when a peer comes or goes, one refresh is all
 it takes. The URL is a secret: it carries your credentials. If it leaks, rotate it on the server
@@ -232,20 +247,28 @@ termit-uv unblock              # ask the server to re-verify this node and lift 
 
 ```
 domain:       node1.example.com
+installed:    2026-11-09T18:20:01Z
 identity:     a10ceae7
 proxy path:   e9438a65
 decoy:        portal (seed 5927413a)
+local users:  2 (phone, laptop)
 core:         xray 26.11.9 at /usr/lib/termit/bin/xray
 certificate:  expires 2027-02-08T12:06:44Z (in 89 days)
 management:   enrolled 2026-11-10T06:16:10Z
 subscribe:    https://mn.example.com/sub/AbCdEf...
 peers:        2 (node2.example.com, node3.example.com)
-server:       v0.7.0
+options:      https://node1.example.com/915aa2413e4a124bfed884ca5029c967/
+server:       vX.Y.Z
+support:      meets the server's minimum vX.Y.Z
 last sync:    ok 2026-11-10T14:51:11Z
 next sync:    2026-11-11T14:55:13Z
 warp:         on (via 104.28.1.1 (AMS))
 self-check:   ok 2026-11-10T11:17:04Z
 ```
+
+`support:` on that screen is the oldest node build the server supports, `min_agent_version` in its
+configuration: a node below it says so here, `termit-uv doctor` warns, and nothing stops working on
+that account — the fix is `termit-uv upgrade`.
 
 The agent syncs at the server-given time plus a small per-node jitter, checks itself (the node's own
 view of the internet), applies the peer set and goes back to sleep. Between those cycles it wakes on the
@@ -258,7 +281,7 @@ interval. You do not need a timer of your own; the systemd units are installed b
 
 | Command | What it does | Main flags |
 |---|---|---|
-| `termit-uv init` | install or converge this node | `--domain`, `--email`, `--locale ru\|en`, `--happ-fragment VALUE`, `--no-warp`, `--warp MODE`, `--warp-selected LIST`, `--dry-run`, `--only`, `--skip`, `--acme-ca`, `--xray-version`, `--xray-download-base`, `--relocate`, `--agent-key-file` |
+| `termit-uv init` | install or converge this node | `--domain`, `--email`, `--locale ru\|en`, `--happ-fragment VALUE`, `--no-warp`, `--warp MODE`, `--warp-selected LIST`, `--dry-run`, `--only`, `--skip`, `--acme-ca`, `--xray-version`, `--xray-download-base`, `--warp-transport wireguard\|usque\|proxy`, `--warp-family ipv4\|ipv6`, `--harden`, `--decoy-template`, `--acme-skip-tls-verify`, `--relocate`, `--agent-key-file` |
 | `termit-uv doctor` | diagnose the host, the node and the tunnel in three groups, and close with one verdict; changes nothing | `--json` |
 | `termit-uv net` | tell a lossy path from a broken node, by sampling the TCP counters | `--seconds 60`, `--json` |
 | `termit-uv status` | identity, certificate, peers, the server's build, sync, WARP | `--json` |
@@ -275,17 +298,26 @@ interval. You do not need a timer of your own; the systemd units are installed b
 | `termit-uv unblock` | ask the server to re-verify and unblock | `--domain`, `--vless-url`, `--no-sync` |
 | `termit-uv upgrade` | replace this node's binary with a published release | `--to vX.Y.Z` (default: the server's version), `--check`, `--release-base URL` |
 | `termit-uv migrate` | move this node to its new domain | `--relocate`, `--domain`, `--no-sync` |
+| `termit-uv agentkey` | show this node's credential identity, or install the key a new home issued after `home handoff` | `--install FILE` |
+| `termit-uv menu` | the interactive menu, which the bare command opens on a terminal | `--config` |
+| `termit-uv warp-relay` | the loopback relay in front of the MASQUE sidecar; its unit runs it | |
 | `termit-uv renew-cert` | renew the certificate now | `--force` (reissue even if not due) |
 | `termit-uv renew-site` | regenerate the decoy site | `--template product\|portal`, `--seed`, `--dry-run` |
 | `termit-uv uninstall` | remove what Termit created | `--purge` (also config, state, certificates, user), `--dry-run` |
-| `termit-uv firewall` | the host firewall: `status`, `on`, `off`, `confirm`, `refresh`, `restore` | `--ssh-from`, `--default-deny`, `--dry-run` |
+| `termit-uv firewall` | the host firewall: `status`, `on`, `off`, `confirm`, `rollback`, `refresh`, `restore` | `--ssh-from`, `--default-deny`, `--dry-run` |
 | `termit-uv bans` | what the ban engine decided: `list`, `offenders`, `block IP`, `unban IP`, `unblock IP` | |
 | `termit-uv guard` | the ban engine: `status`, `run --once` | |
+| `termit-uv completion` | write a shell completion script | `bash`, `zsh` |
 | `termit-uv version` | build and protocol version | |
 
 Commands that read the configuration accept `--config <path>`, and most take `-v`/`--verbose`. The hardening
 half — `firewall`, `bans` and `guard` — stays off until you ask: [Hardening a node](hardening.md) is their
 page.
+
+**Tab completion.** `termit-uv completion bash > ~/.local/share/bash-completion/completions/termit-uv`
+completes the commands, their subcommands and every flag the command in front of you takes; zsh takes
+`termit-uv completion zsh > "${fpath[1]}/_termit-uv"`, and either shell can source the script from its
+start-up file instead.
 
 ## Recipes
 

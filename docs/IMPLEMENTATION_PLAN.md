@@ -867,7 +867,7 @@ design document now says the same.
 | Task | Where | Verified |
 |---|---|---|
 | A release tool, `go run ./deploy/release --version v0.1.0`, that cross-compiles both binaries for linux/amd64 and linux/arm64 (`CGO_ENABLED=0 -trimpath`), stamps version/commit/date, copies `uv.sh` and `termit-mn.service` out of the repository, and writes `SHA256SUMS` | `deploy/release` | unit tests for the asset-name contract, the version pattern, the checksum format, digesting and both refusals; two builds with a fixed commit and date produce byte-identical `SHA256SUMS` |
-| Asset names exactly as the installer expects, with `uv.sh` published beside them; no tarballs | `deploy/release` | lab: `sha256sum -c SHA256SUMS` on all six files, then an install from the release directory — `termit-uv v0.1.0 (commit …, api 1, profile v1)`, identity and certificate intact, services active; the server binary reports the same version after a restart |
+| Asset names exactly as the installer expects, with `uv.sh` published beside them; no tarballs (0.8.0 changed this: one archive per architecture, with the units and scripts inside) | `deploy/release` | lab: `sha256sum -c SHA256SUMS` on all six files, then an install from the release directory — `termit-uv v0.1.0 (commit …, api 1, profile v1)`, identity and certificate intact, services active; the server binary reports the same version after a restart |
 | CI: `govulncheck` against our packages; a tag-triggered release job that builds, verifies the checksums and attaches the artifacts; a manual door on `release/<version>` that publishes the same artifacts as a `pre-v<version>-<run>` pre-release | `.github/workflows/ci.yaml`, `.github/workflows/release.yaml` | `govulncheck v1.9.0` locally: no vulnerabilities reachable from our code; the workflow runs the same commands the release tool documents |
 
 ### 3.2 0.2.0 — a server that is hard to find, menus that are usable
@@ -1343,9 +1343,11 @@ Two decisions the server forced:
   operator sees. That is also why the blocklist interval on the server is the timer file rather than
   `security.firewall.blocklist_refresh`: the server's units are edited, not generated.
 
-The server's guard counts scans only: the server writes its log to the journal, and its admin API is
-rate-limited instead of banned. `guard status` says `log: none: this component keeps no access log`
-rather than pretending a signal exists.
+The server's guard counts scans and refusals: the server is its own web server, so it writes every 4xx
+answer to `/var/lib/termit/mn/failures.log` in the shape the guard already parses, and a source that keeps
+guessing a subscription token or a path meets the same ladder a node's scanner does. `guard status` names
+that file instead of saying it has none; the per-source budget bounds it, so a flood cannot grow the log
+faster than the guard bans its source.
 
 One bug fixed on the way: `bans block` built the never-ban set from `ssh_from` alone, so the
 management server's address — which the guard refuses to ban itself — could be blocked by hand and cut
@@ -2331,12 +2333,13 @@ can be cut anywhere.
 - **`uv show` as the operator's answer.** `termit-mn uv show <node>` gains the last probe's detail, the
   transports the node serves, when it is next checked, and its subscription URL — so "check this person's
   node" and "send them the link" are one command instead of three.
-- **Completion for both binaries.** `termit-uv completion bash|zsh` and `termit-mn completion …`, generated
-  from the same flag definitions the parser uses, so it cannot drift from the commands.
+- **Completion for both binaries.** `termit-uv completion bash|zsh` and `termit-mn completion …`, built
+  from a tree a test holds to the help text so the two cannot drift apart (§5.2.5). Flags a single command
+  owns join it when the flag registry does.
 
 Open when implemented: whether the page's copy button is worth inline script at all (clipboard APIs are
-gated, and a plain selectable link is already copyable), and whether completion ships in the binaries or in
-the packaging — the binaries are the only thing we control on both.
+gated, and a plain selectable link is already copyable). The completion half is settled: it ships in the
+binaries, the only thing we control on both (§5.2.5).
 
 ### 4.4 Update offers: the node follows the server, the server follows GitHub
 
@@ -2382,6 +2385,12 @@ previous file if that fails. Without `--to` it installs the version the MN repor
 which sync already carries) — never `latest`, never a `p*` build. The menu's Узел group offers it only when
 the server's build is a plain release and differs from the node's. Server: `termit-mn update --check/--apply`
 does the same against the newest release on GitHub; neither result appears in `status`.
+
+**Added after `0.7.0`, 2026-11-27: the server backs its registry up before the swap.** A schema migration
+moves the database forward and the previous binary then refuses a file it did not write, so
+`termit-mn.prev` alone is not a rollback — the archive taken before the new binary can open the database is.
+`update --apply` writes it, prints the path, refuses to go on if it cannot, and names the archive in the
+message a failed restart leaves behind; `mn.sh` takes the same step before it replaces the binary.
 
 ### 4.5 The menu tree, the picker and the invite policy
 
@@ -2474,56 +2483,85 @@ it: it never upgrades the server underneath a node and then asks the node what i
 after it touch this document, the changelogs and the READMEs. The previous binaries and the config
 snapshots stay until `0.7.0` is promoted and the next release starts.
 
+### 4.8 Promotion, 2026-11-27
+
+`v0.7.0` was published, and the command it added was used to hand it to production: `termit-mn update
+--apply` moved the server from `v0.7.0p5` to `v0.7.0` (the previous binary kept as `termit-mn.prev` and
+removed once the new one answered), and on each node `termit-uv sync` then `termit-uv upgrade` replaced the
+build (`would install v0.7.0 over v0.7.0p5`) and let it converge. `termit-mn uv list` then read
+`termit-uv v0.7.0 (3daebc6)` for both nodes, `warp status` still egressed through Cloudflare, the decoy
+answered `200`, and `doctor` said `ok`.
+
+The instruction for the jump from `0.6.0` (`docs/guide/updating.md`) was proved on the lab first: the four
+machines were put back on `v0.6.0` and moved with `mn.sh`/`uv.sh --version v0.7.0`; the identities, the
+certificates, the keys and the client links stayed, `doctor` ended `ok`, and the mesh view read v0.7.0
+after the nodes synced. That run also settled the shape of the page: 0.6.0 has no `update`/`upgrade`, so
+the jump to 0.7.0 is the scripts', and the commands the release adds are what a 0.7.0 mesh uses after it.
+
 ## 5. Not implemented yet
 
-Everything after `0.6.0` is postponed: understood and wanted, and nothing shipped depends on it. Each item
-names the rule that keeps it out and what it depends on, so nobody re-discovers the reason from scratch.
+Everything after `0.7.0` is postponed — with one exception, already on `dev` (§5.1.3): understood and
+wanted, and nothing shipped depends on it. Each item names the rule that keeps it out and what it depends
+on, so nobody re-discovers the reason from scratch.
 
-### 5.1 0.7.x candidates
+### 5.1 Small items folded into 0.8.0
 
-Small and unplanned. Any of them may land in a `0.7.x` patch or wait for `0.8.0`; none is in `0.7.0`'s
-scope (§4.1).
-
-#### 5.1.1 Parameters in the profile envelope
-
-A node reports `{kind, version}` for what it serves, and §3.6.2 records what is left of that envelope: "a
-kind whose parameters vary has no place to say so yet, and the prober has no way to read a kind it does not
-implement." §3.6.1 describes the other half of the same work: options inside the profile — XHTTP mode,
-ALPN, mux/padding, path shape — are "a small enumerated set, validated at enrollment and versioned", and
-they change the URI builder, the generator and the prober together.
-
-The constraint that keeps it out: "a map with no consumer is a schema nobody can check" (§3.6.1). It
-depends on the first kind that varies its parameters; until then the two fields are the whole envelope.
-
-#### 5.1.2 The family on the MASQUE transport
-
-`warp.family: ipv4` is not applied on `usque`: the MASQUE tunnel is dual-stack and the trace egressed over
-IPv6 (`2a09:…`). That is not the node's own address and so not the 0.5.0 leak, but it is not what the key
-says either — "the sidecar would have to be told, which it cannot be through its command line today"
-(§3.8.2).
-
-The constraint is the third-party daemon's interface; it depends on `usque` growing a family flag, or on a
-rule the core can apply without being told.
+There is no `0.7.1`: the next release is `0.8.0`, so the three small items that stood here land in it
+instead of a patch line. One is already on `dev` (§5.1.3). The other two — the parameters inside the
+profile envelope and the family on the MASQUE transport — moved to §5.3.2 and §5.3.3 on 2026-11-27:
+neither was blocked by anything in this repository.
 
 #### 5.1.3 The minimum agent version
 
 `DESCRIPTION.md` §8 promised that MN declares `min_agent_version` and UV refuses to run below it. Nothing
-carries it: the sync answer has `api_version` and `server_version`, no key names a minimum, and neither side
-reads the other's protocol version. The release sweep caught the claim while checking §8 against the wire.
+carried it: the sync answer had `api_version` and `server_version`, no key named a minimum, and neither
+side read the other's protocol version. The release sweep caught the claim while checking §8 against the
+wire.
 
-The constraint is the shape of the promise, not the field: `agent/sync` is called by every node and its body
-is decoded with unknown fields refused, so a new *request* field is the breaking kind and arrives only with
-an `api_version` change. And "UV refuses to run" is a refusal keyed on the server's word, which can strand a
-node that is otherwise healthy — the case `doctor` reports, not one it should enforce. Mixed builds already
-work because an unknown value inside a known field is dropped rather than refused.
+**Built on `dev`, 2026-11-27 — with the promise corrected instead of the field refused.** The server's
+configuration may name the oldest node build it supports (`min_agent_version`, a plain release such as
+`v0.7.0`, refused by the loader in any other shape), every sync answer declares it, and a node below it
+prints one line in `termit-uv status` and a warning in the `doctor` report. The field is in the *answer*,
+which is the side the protocol says may grow freely, so no `api_version` change was needed: an older node
+ignores it and an older server sends nothing, and both directions are tested. An answer without the field
+clears the node's stored floor, because the rule belongs to the server that answers.
 
-It returns with the first change that genuinely needs a gate between builds; until then §8 states what the
-wire does.
+What was dropped, and why it stays dropped: "UV refuses to run" is a refusal keyed on the server's word,
+and it can strand a node that is otherwise healthy — the case `doctor` reports, not one it should enforce.
+A node below the floor is a node to upgrade, and the mesh keeps working meanwhile.
 
 ### 5.2 0.8.0
 
 The next feature release. The order below is the order they will be attempted; each names the constraint
 that keeps it out and what it depends on.
+
+**What 0.8.0 actually carried, 2026-11-28.** Four of the six: §5.2.1 (a second management server in the
+mesh, with the ten lab drills green), §5.2.4 (the second vantage, including the `status` line and the
+metric), §5.2.5 (completion, with the per-command flag table) and §5.2.6 (the WebSocket rendering, off
+unless asked for). §5.2.2 and §5.2.3 stayed out for the reason each one states — both wait on a decision
+that is not mine to make — and they are what the next release starts with. One more was added after the
+freeze and before the tag, at the owner's request: the server's ban engine counts its own refusals
+(§5.2.7).
+
+**Proved on the lab, 2026-11-28 (checklist items 6 and 7).** Both binaries were built with
+`deploy/release --version v0.8.0`, installed over the path their units run, and reported `v0.8.0 (commit
+b4f6805, built 2026-11-28T19:34:22Z)`; the server came up on schema 11 with its mesh up to date at epoch 8,
+and the node's `sync --check` found no drift. The way back was proved twice on the same node: a corrupted
+`SHA256SUMS` was refused before anything was replaced (`does not match the release's SHA256SUMS`), and a
+valid digest over a truncated asset let the swap happen, failed the convergence (`signal: segmentation
+fault`), and put the previous binary back byte for byte with the agent still active. The lab was then put
+back on a dev build and the `.prev` copies removed.
+
+The run found one thing that is not about this build: `termit-uv doctor` on `termit-uv1` reports `warp fail
+— the tunnel exits at 134.0.104.27 without WARP`, and `warp status` says `egress: direct` with `fail: open
+(direct)`. The binary from before the release said exactly the same, so it is the lab's WARP registration or
+its path, not 0.8.0. It is recorded because it is the failure mode §5.2.4's egress measurement exists to
+make visible, and because it means the lab cannot stand in for the production pass on anything WARP touches.
+
+**Re-checked, 2026-11-29.** The block was the registration, not the path: a node rebuilt from scratch
+issued a new WARP identity and egressed `on, via 104.28.222.16` at 315 ms, `udp: through warp`, and
+`termit-mn uv show` measured `egress: warp via 104.28.222.16`. The lab can test the WireGuard transport
+after all; what it still cannot is IPv6 (no outbound route) and `usque` (no sidecar).
 
 #### 5.2.1 Several MNs in one mesh
 
@@ -2540,8 +2578,8 @@ groups that only share some nodes is a different thing (§6) and is not covered 
 What replicates: node records (`uv_id`, domain, profile, state, failure streak, certificate pin,
 agent-key hash), `credential_epoch`, policy that changes pairs, verdicts with their timestamps, and the
 schedule. What does not: the `master_key`. It is moved once, out of band, when the mesh is formed, or
-replaced by a threshold scheme below — sending it through a relay, even encrypted, makes every relay a
-candidate for the whole mesh.
+replaced by a threshold scheme below — handing it over through another host, even encrypted, makes that
+host a candidate for the whole mesh.
 
 | key model | consequence |
 |---|---|
@@ -2563,38 +2601,163 @@ Authority:
   acknowledged it. A bump during a partition is a mesh-wide split no node can detect from the inside;
   gating it on quorum is the whole safety argument.
 
-Transport, two paths, one envelope:
+Transport: **direct** — MN↔MN over HTTPS with pinned static keys, no new CA and no new service.
+Replication needs its own interval, not the daily sync: a state change that takes 24 h to reach the other
+half of the mesh is not replication.
 
-- **Direct**: MN↔MN over HTTPS with pinned static keys — no new CA and no new service.
-- **Indirect**: through mesh nodes. A UV already has an always-on process and is already trusted to reach
-  a management endpoint, so it carries opaque envelopes from its home MN to another MN, with a bounded
-  queue, a TTL, an ack and a per-MN quota. The envelope is end-to-end encrypted and signed — `mn_id`,
-  `seq`, `schema_version` and payload, X25519 + AEAD, Ed25519 — so a relay reads ciphertext, cannot forge
-  or replay (sequence window) and cannot alter it without a signature failure. A relay that drops costs
-  liveness only. The node does not become a general relay: only envelopes addressed to configured MNs,
-  only below a size cap, removed on ack. Encryption and signatures come from the standard library plus
-  the `x/crypto` already in the module, so this adds no dependency.
-- Replication needs its own interval, not the daily sync: a state change that takes 24 h to reach the
-  other half of the mesh is not replication. On the indirect path that means a short poll or long-poll
-  between UV and its home MN — a new always-on network behaviour on the node, and part of the cost.
+The **indirect** path — replication carried through mesh nodes as sealed envelopes — is parked in §5.3.
+It was moved out on 2026-11-27: it has no user while every MN can reach every other, and it is the
+expensive half of the item (a new always-on network behaviour on every node). Direct only is what a
+two-MN mesh needs.
 
 Replication itself is an append-only event log per MN, applied idempotently by `(mn_id, seq)`; a new or
 gapped peer takes a schema-versioned snapshot and resumes. SQLite stays single-writer: do not share the
 file and do not add a replication service. Byte-level tools (Litestream, rqlite) solve single-writer
 failover and bring a dependency plus merge semantics the state machine does not have.
 
-Decide before implementing: whether replicas may enroll (no — invites and approval stay at the home);
-whether a UV may sync to a replica while its home is down (read-only desired state, checks written to
-the home only — a stale subscription beats a wrong one); how the admin CLI names "the mesh" when the
-local MN is a replica; and what a node does with two reachable homes (there is no split brain because
-there is one home, but the failover story must be written down).
+**Decided 2026-11-27**, before any code, because the key model is the one choice that cannot be undone
+without a credential migration:
+
+1. **One shared `master_key`**, carried to a new MN once, out of band. The threshold (2-of-N) model above
+   stays a separate decision: it changes `DESCRIPTION.md` §6.2 and every pair, so it is a migration, not a
+   switch.
+2. **Replicas never enroll, approve, unblock, relocate or change policy.** Invites and approval stay at the
+   home; a replica applies events and writes only rows it homes. The node row carries its home
+   (`home_mn`), set at enrollment; an empty home means "this MN", which is every row that exists today.
+   A row created now always names its home, so an empty one is only a row written before 0.8.0.
+3. **A node may sync to a replica while its home is down**: it gets the last desired state the replica
+   holds, and its self-report is stored there as *pending for the home*. A replica never moves a state, so
+   the report is replayed to the home when it returns. A stale subscription beats a wrong one.
+4. **"The mesh" in the admin CLI is the local MN plus its configured peers**; `termit-mn status` prints
+   each peer, its lag and whether this MN holds the master key.
+5. **Failover is explicit**: `termit-mn home handoff --uv … --to <mn>` moves one node — a new agent key,
+   the same id and pair credentials, the epoch checked. No automatic takeover.
+6. **`home_term` on every node** — a monotonic counter, incremented by a handoff. Every write carries it,
+   and an MN refuses a write whose term is older than the row's. This is what stops a returning master
+   from writing after it lost its home role: the id and the pairs survive, the term is what fences.
+7. **A handoff checks freshness first**: the target must be within a configured number of events of the
+   home, or the operator passes `--force` and reads what it costs (a node enrolled after the replica's
+   cursor has to re-enroll, because the replica never learned its agent key).
+8. **The master key copy is per host.** A designated standby keeps it on disk (`0600`, or supplied by
+   `systemd-creds`), because it must take over after a reboot with nobody there; a replica that is not
+   expected to take over runs without the file — `serve` reads `TERMIT_MN_MASTER` first and the file
+   second — and `termit-mn status` says which. A copy that lives only in RAM cannot leak from the disk,
+   and cannot survive a restart.
+9. **Known limit: a node has one `mn.url`** (`internal/uv/config`). A handoff therefore needs the name to
+   follow the new home (DNS or a VIP), or the operator visits every node. A list of MN addresses in the
+   node's configuration is its own item, not this one.
+10. **A node whose home is gone for good can be adopted**, by an explicit command on the replica
+    (`termit-mn home adopt --from <peer>`), never by a timeout. A handoff needs the old home to give the node
+    up, and a dead machine cannot; the replica already holds the rows and the agent keys, sealed with the key
+    it shares, so the nodes keep working without a visit. Adoption raises `home_term`, keeps the agent key,
+    and refuses to run while the old home answers — an alive home is a handoff, not a rescue. The mesh's name
+    still has to move (decision 9), and nodes enrolled on the old home after the replica's last pull are
+    unknown there and enroll again. What it cannot tell apart is a dead home from one the replica merely
+    cannot reach: adopting across a partition leaves two live homes writing the same rows until the name
+    moves and the parted one pulls, which is why the decision is the operator's and not a timer's.
+
+Deliberately not decided here, because each is a feature: automatic failover (a split brain between two
+live homes is worse than a day of stale peers), replicating check history and the audit log wholesale (the
+verdict rides the node row, the history stays home), and federation between independent meshes (§6).
+
+**Started on `dev`, 2026-11-27: the journal, the snapshot and the producers**
+(`internal/mn/store/replication.go`). Schema 7 adds `home_mn` and the two journal tables. The store mints
+its own mesh id; every write that changes a replicated field — enrollment, a state transition, a transport
+report, an approval, a relocation, a key or token rotation, a removal — appends one entry inside its own
+transaction, and a row homed by another server is never announced here. Applying a peer's log skips a
+replay and refuses a gap, a conflict over a node this server homes, and an unknown kind, all before
+anything is written; a snapshot is taken and applied, with a stale one refused. Until the lab runs, the
+whole mechanism is tested on two databases in one process, which is what lets every rule above be pinned
+without the lab.
+
+**And the wire, later the same day.** `mesh:` in the server configuration (`peers` with a name, a base URL
+that carries the peer's API prefix and an optional leaf pin, plus `pull_every` and `lag_max`), the two
+`{prefix}/peer/…` endpoints behind a credential derived from the master key rather than stored, and a puller
+in `serve` that takes a snapshot when it has no cursor and the journal after it, snapping again across a
+pruned gap (`internal/mn/mesh`). Status answers decision 4: `mesh.state` on the admin socket, printed by
+`termit-mn status` as the peers, their lag and whether this process holds the master key. Fencing is now
+enforced where it is attempted rather than only in the journal: `SetUVState`, the six single-statement
+writers, `forget` and the transport report refuse a row another server homes, and the scheduler no longer
+picks such a row at all — a replica copies its peers' nodes and probes only its own.
+
+**And the read-only path, after that.** A node whose home is another server now gets a real answer instead
+of a refusal: `sync` branches on `home_mn`, the replica serves the last desired state it holds with
+`read_only` and the home's name, and keeps the report in `mesh_report` (schema 8, one row per node, newest
+wins). The puller posts it to the home (`POST {prefix}/peer/report`, the only writing peer endpoint, fenced
+by `home_mn`), which applies it through the same function a direct sync uses — one `recordReport`, so the
+two paths cannot drift — and ignores a report older than the row's last sighting, because a queue from an
+outage must not rewind what the home learned directly. A report the home will never apply (unknown node,
+another home) is dropped rather than retried.
+
+**And the handoff, after that.** `home_term` is on every row (schema 9), and a handoff is the one write that
+moves it: the target takes the row with `home_term + 1` and a new agent key, announces it in its own journal,
+and the old home records the same home and term without journaling anything — it no longer homes the row, so
+its log is not where the change is announced. `termit-mn home handoff --uv … --to <peer>` does it from the
+admin socket: it asks the target how far it has applied this server's log (`GET {prefix}/peer/state`) and
+refuses beyond `mesh.lag_max` unless `--force`, asks it to take the node (`POST {prefix}/peer/handoff`), and
+prints the new key once. The merge is ordered by the term: a newer term wins even across hands, an older one
+is skipped with the cursor still advancing, so a server returning from a partition cannot undo a handoff it
+missed and its stale writes cannot stall the journal. A removal from a server that no longer homes the row is
+skipped for the same reason — the plan's "refuse" would have stopped the pull for ever.
+
+**And adoption, for the home that never returns.** `home adopt --from <peer>` takes every row that peer homed
+(or one, with `--uv`) through `store.AdoptUV`: the term moves, the agent key survives — the replica's copy was
+sealed with the shared master key, so no node is visited — and the queued report for the gone home is dropped
+because the node's next sync writes the same facts here. The command asks the peer whether it still answers
+and refuses if it does (`mesh.ErrUnreachable` is what separates "gone" from "answered wrongly"), so the guard
+is a fact about the network rather than the operator's optimism. A returning home pulls the adoption from the
+replica's journal and stops writing the row.
+
+**And the two things a long-running mesh cannot do without.** The master key can come from the environment:
+`serve` and `init` read `TERMIT_MN_MASTER` first (hex, 32+ bytes) and fall back to `master_key_file`, so a
+standby can be handed its key by `systemd-creds` and never write it to disk (decision 8); `status` prints
+which source the process used. And the journal is pruned by the daily retention pass: the newest 1000 entries
+of this server's own log stay, the rest go, and a peer further behind than that takes the snapshot path that
+already exists. A replica keeps the cursor, not the peer's log, which is why the table only ever holds one
+log.
+
+**And the rotation.** `termit-mn epoch rotate` moves the whole mesh to `credential_epoch + 1`: one new journal
+kind (`epoch`, payload `{"epoch": N}`) that every server applies with a single `UPDATE`, so the decision is one
+entry and a peer re-keys nothing of its own. It is gated exactly as decision 6 asked: every configured peer is
+asked `GET {prefix}/peer/state` first, and a peer that does not answer — or one already ahead — stops it with
+nothing changed. There is no `--force`; a bump on half the mesh is the state where pairs mismatch and every
+check still passes. Two things make it usable rather than theoretical: the mesh digest now includes the epoch,
+so a node's poll triggers its sync within one cycle instead of waiting a day, and the derivation takes the
+lower of the two nodes' epochs, so pairs across servers keep their old value until the entry lands on both.
+`status` prints the epoch, which is how two servers that disagree are found.
 
 Acceptance: two MNs and two UVs. A node enrolled on A appears on B and in a subscription B renders; a
-block on A reaches B and the peer's next sync. Cut the direct link and the same event arrives through a
-UV relay with the same three results. A replayed envelope changes nothing; a tampered one is rejected and
-logged. A partition admits no replica enrollment and no epoch bump; a schema mismatch refuses replication
-but keeps serving the last good snapshot. The lab needs a second MN machine — the spare fourth container
-is a UV — so the suite grows before this ships.
+block on A reaches B and the peer's next sync; replaying a delivered event changes nothing; a gap is
+refused rather than papered over; a payload that does not decode is refused without advancing the cursor;
+snapshot-then-events converges to the same rows as the home. A partition admits no replica enrollment and
+no epoch bump; a schema mismatch refuses replication but keeps serving the last good snapshot. A write
+carrying a stale `home_term` is refused.
+
+**The lab pair is written and green, 2026-11-28.** `test/lab/replication_test.go` holds ten drills over
+`termit-mn` and `termit-mn2`, and the earlier note here — "the scenario is unwritten", "two MNs on one
+bridge prove the happy path, not a partition" — was stale: the drills cut the link with an `nft` table of
+their own, so a partition is exactly what the lab does prove. All ten were run against the current build
+installed on both servers, with the mesh built by hand (`OPERATIONS.md` §3.4), starting from epoch 7:
+
+| drill | what it breaks | result |
+|---|---|---|
+| `PeerDown` | stops the replica's unit | pass, 53 s |
+| `Partition` | drops the home's traffic to the peer on `:443` with `nft` while both keep running | pass, 176 s |
+| `Restart` | `SIGKILL`s the replica's process | pass, 62 s |
+| `SnapshotOnGap` | rewrites the home's journal so the peer's cursor no longer fits | pass, 50 s |
+| `ReadOnlySync` | points a node at the replica while its home is alive | pass, 50 s |
+| `Handoff` | moves a live node to the other server and back, with a new agent key | pass, 23 s |
+| `AdoptGoneHome` | kills a home so the replica adopts its rows with the keys they already have | pass, 26 s |
+| `EpochRotation` | rotates every pair credential in the mesh | pass, 35 s |
+| `AdoptMissesNewNode` | enrolls a node while the replica was blind, then adopts the home's rows | pass, 82 s |
+| `SplitMerge` | blocks a node on one side while the mesh is split, then merges | pass, 43 s |
+
+After the run both servers agreed without an operator: the home applied 169 entries from the replica, the
+replica 639 from the home, the epoch at 8 (the rotation is one-way, which is what it is), three nodes
+`active`, and no `nft` table left behind. What still rests on unit tests alone is the *simultaneous* split
+brain — two servers that both accepted writes for the same node on the same day — because a drill that
+stops one side proves a partition, not two divergent journals meeting later; `SplitMerge` covers the half
+that can be staged, the adoption winning on the higher home term.
 
 #### 5.2.2 Traffic limits per node
 
@@ -2752,15 +2915,107 @@ only by the peer and reaches `active` on the peer's `ok`; stopping the peer leav
 in decision 1, recorded in the guide; a stale result never moves the node; the state-machine tests are
 unchanged, because no transition was added.
 
+**Built on `dev`, 2026-11-28.** `prober.vantage: {peer, domains}` names a peer from `mesh.peers` and the
+nodes it is asked about; `POST {prefix}/peer/probe` carries one probe target and answers with the peer's own
+prober result plus when it produced it. The home server consults the vantage only after its own attempts
+failed, and folds the answer into the verdict it already computes: an `ok` from another network overrules a
+local failure, a `failed` agrees with what was already seen, no answer — peer down, no prober, an answer
+from an old cycle — changes nothing. The check row names the vantage, and `uv show` prints
+`last probe: … ok via mn2`, so a verdict this server did not produce cannot be mistaken for its own. The
+block is validated at load: a peer that is not configured, no domains at all, or something that is not a
+domain refuses to start.
+
+The four decisions the item listed, as taken:
+
+1. **How many negatives block** — the rule above, with one addition the plan did not spell out: a peer's
+   `failed` can only ever agree with a failing local verdict, so a peer that is compromised or simply
+   misconfigured cannot block a node by itself. It can keep a dead node `active` by lying an `ok`, which the
+   mesh accepts for the same reason it accepts a hostile node: this is a cooperative network (§3.6).
+2. **What the peer learns** — the probe credential, the secret path and the pin, for the domains listed and
+   nothing else. Under a shared master key a peer derives pair credentials anyway, so this is not new power
+   inside a mesh; the explicit `domains` list is what keeps it from being new power outside one.
+3. **Who picks the peer** — the operator, by name, in the configuration. No automatic selection: the
+   topology is a decision, not an inference.
+4. **Visibility of the vantage** — every served verdict names it, in the check row's detail and in
+   `uv show`; `status` names the delegation and `/metrics` counts the answers (both closed 2026-11-28,
+   below).
+
+Authentication reuses the mesh credential (`mesh.PullToken` over the shared master key) instead of the
+per-vantage key the item sketched: inside a mesh that key already exists, and a second one would be one more
+secret to rotate for no new property. A vantage outside the mesh would need one, and that is the case this
+build does not cover.
+
+**Proved on the lab, 2026-11-28.** With `prober.vantage` pointing at `mn2` and the path to `termit-uv1.lan`
+cut with an `nft` rule, `termit-mn check now` on the home server reported `class: timeout` while the node
+stayed `active`, and `uv show` printed `last probe: … ok via mn2`; the check row carries
+`{"transport":"vless","vantage":"mn2"}`. Removing the rule returned the next cycle to a plain `ok`, with
+no vantage. Stopping `mn2` and cutting the path again produced only the local failure — no vantage row, no
+`via`, and the node went `active → unavailable` on its own evidence, exactly as it did before this item
+existed.
+
+Two things the run found:
+
+1. **`uv show` printed `failed ()` for every failed check, and no latency for any check.** `store.Check`
+   had no JSON tags, so the admin socket sent Go field names while the CLI decoded snake_case: the class
+   and the latency were silently zero. Fixed with tags on the row, and `TestACheckRowKeepsItsWireShape`
+   pins the shape the CLI decodes. The bug predates this item and hid inside every `uv show`.
+2. **A node whose only reachable path is the vantage still degrades on a peer outage.** With the peer
+   stopped, one failed cycle moved the node to `unavailable`; the grace streak then decides whether it is
+   blocked. That is the state machine's existing rule, not a defect — but it means a delegation buys time
+   (the peer answers before the streak runs out), not immunity.
+
+**The two gaps the run left are closed on `dev`, 2026-11-28.** `termit-mn status` prints the delegation
+itself, `vantage: mn2 for node1.example.com` or `vantage: none — a node only this server cannot reach stays
+unreachable`, and it prints it outside the server block, because "nothing outside watches this node" is a
+configuration fact an operator needs even when the server is not answering. The line is configuration, not
+liveness: a peer that has gone quiet still shows as configured, which is the honest statement, and `uv
+show` remains where a live answer or its absence shows. `/metrics` counts what a peer answered under
+`termit_mn_probe_vantage_total{vantage="mn2"}`: no series means no delegation produced a verdict, so a
+delegation that quietly stopped working is visible on a dashboard instead of only in a journal. The
+observer interface grew one method rather than a second package dependency, and the counter is recorded
+where the answer is recorded, so the two cannot disagree.
+
+**What stays open, and why it is not a to-do.** A check per rendering (the WebSocket one §5.2.6 added)
+would mean two tunnels per node in the prober's generated config and a verdict the state machine has no
+place for: "it serves over XHTTP but not over ws" is not `ok` and not `failed`, so the first thing the
+check would need is a new answer shape that nothing consumes yet. That is the rule §5.3.2 was parked on, and
+no operator has hit a ws-only failure. The shallow alternative — fetch the ws location and treat a 404 as a
+failure — would test nginx's routing rather than the node, and would still have nowhere to put its verdict.
+
 #### 5.2.5 Completion for both binaries
 
-`termit-uv completion bash|zsh` and `termit-mn completion …`, generated from the same flag definitions the
-parser uses, so it cannot drift from the commands (§4.3). It was deferred out of `0.7.0` for the reason §4.2
-records: both binaries declare their flags inside each command, so there is no registry to generate a script
-from — "building one is a 0.8.0 item, not a polish task".
+`termit-uv completion bash|zsh` and `termit-mn completion …`. It was deferred out of `0.7.0` for the reason
+§4.2 records: both binaries declare their flags inside each command, so there is no registry to generate a
+script from — "building one is a 0.8.0 item, not a polish task".
 
-The constraint: the flag registry comes first. The open question stays open with it — whether completion
-ships in the binaries or in the packaging, "the binaries are the only thing we control on both" (§4.3).
+**Built on `dev`, 2026-11-28, for the names and not for the flags.** One package (`internal/complete`)
+renders both scripts from a tree that sits beside the usage text in each binary and holds the commands, the
+subcommands and the few flags every command takes. A test in each binary holds that tree to the commands the
+help prints, so a command added to one without the other fails the suite instead of quietly dropping out of
+completion; the scripts are generated from the tree rather than carrying a second copy of it.
+
+**The flags followed on `dev`, 2026-11-28, from a hand-kept table rather than a registry.** Each binary
+carries one map from a command path to the flags that command takes, and the script renders it as a second
+`case` function. The shortcut — run `<command> --help` and read the flag names back — stayed rejected: it
+turns printing a script into sixty command runs, and nothing in the tree guarantees that every one of them
+stops at `--help` before it acts; a completion script must not be able to apply a firewall table. The
+registry is the other way round: extract each command's flag declarations into a function that can be called
+without the command, so the table generates itself. That is 137 declarations across 55 commands, and it buys
+nothing this feature needs beyond replacing a table a test already holds — so the table stays, and
+`TestTheCompletedFlagsExist` in each binary reads the source and fails when a name the completion offers is
+not declared anywhere, or when a declared flag longer than one letter is offered by nobody. `internal/hardencmd`
+is scanned with the binaries because `firewall`, `bans` and `guard` declare their flags there.
+
+What the test cannot see is a flag listed under the wrong command. That is a review, not a mechanism, and the
+cost of missing it is small: a wrong suggestion is refused by the command at once with "flag provided but not
+defined", which is the error the completion was supposed to save keystrokes on, not a wrong action.
+
+The open question is answered by the implementation: the scripts ship in the binaries, because the binaries
+are the only thing we control on both boxes.
+
+**Proved on the lab, 2026-11-28.** `bash -n` and `zsh -n` accept both scripts, and the bash one, sourced in
+a real shell, completed `dev<TAB>` → `device`, `firewall o<TAB>` → `on off`, `upgrade --to v0.8.0 <TAB>` →
+the flags only (a flag's value is never mistaken for a subcommand), and `--config /etc/termit<TAB>` → paths.
 
 #### 5.2.6 A second rendering of the profile: VLESS over WebSocket
 
@@ -2770,8 +3025,140 @@ rendering of the same profile behind nginx — VLESS over WebSocket on a loopbac
 profile option, not a new kind."
 
 The constraint is that nobody has needed it yet: the argument for it is a client that cannot read the XHTTP
-profile, and none has bitten. It depends on §5.1.1, because a second rendering is a profile option and needs
+profile, and none has bitten. It depends on §5.3.2, because a second rendering is a profile option and needs
 somewhere to say so.
+
+**Built on `dev`, 2026-11-28, and off unless a node is asked for it.** The core carries a VLESS inbound on
+`127.0.0.1:8444` with `network: ws` and its own secret path, the vhost forwards `/ws/<16 hex>/` to it with
+the upgrade headers, and the path is derived from the node's XHTTP one (`proto.WebSocketPath`) rather than
+minted, so nothing new is stored and a re-run converges. `profile.websocket: true` — set by `termit-uv
+init --profile-ws`, cleared by `--no-profile-ws` — is the switch, and everything downstream reads it: the
+core document, the vhost, and what the node reports to its server. A node without it has no inbound, no
+location and no second link, which is the state every node was in before the feature existed.
+
+The default is off for two reasons, both found before the switch was written: it costs a second inbound and
+a second location on every node that would never need it, and upstream's own core warns that its WebSocket
+transport is deprecated, so an escape hatch should not be something every node carries unasked. The prober
+still checks the XHTTP rendering alone, which is enough to tell whether a node serves at all; a check per
+rendering is the obvious next step if a ws-only failure ever needs telling apart.
+
+**Proved on the lab, 2026-11-28.** A node at `dev` regenerated its vhost and core config: the inbound
+listened on `127.0.0.1:8444` with the derived path, `nginx -t` accepted the location, and a real
+client — xray-core with a `ws` outbound through `termit-uv1.lan:443` — fetched
+`https://cp.cloudflare.com/generate_204` and got `204`, exactly as it did over XHTTP. The server
+stored `xhttp,websocket` for the node and the subscription carried both links, with
+`type=ws` and the same path nginx routes; a node still on the previous build kept its single link.
+
+One caveat, from the core's own log: `transport/internet/websocket` prints that WebSocket **is
+deprecated** and might be removed, urging XHTTP instead. It works in 26.11.9, and it stays because
+the client that cannot read XHTTP is the whole point; if a future core drops it, this rendering goes
+with it and a stock-sing-box client has no answer again. That is a reason to keep the client matrix
+in `OPERATIONS.md` §8.1 current, not a reason to remove it now.
+
+**Proved on the lab, 2026-11-28.** A node at `dev` regenerated its vhost and core config: the inbound
+listened on `127.0.0.1:8444` with the derived path, `nginx -t` accepted the location, and a real
+client — xray-core with a `ws` outbound through `termit-uv1.lan:443` — fetched
+`https://cp.cloudflare.com/generate_204` and got `204`, exactly as it did over XHTTP. The server
+stored `xhttp,websocket` for the node and the subscription carried both links, with
+`type=ws` and the same path nginx routes; a node still on the previous build kept its single link.
+
+One caveat, from the core's own log: `transport/internet/websocket` prints that WebSocket **is
+deprecated** and might be removed, urging XHTTP instead. It works in 26.11.9, and it stays because
+the client that cannot read XHTTP is the whole point; if a future core drops it, this rendering goes
+with it and a stock-sing-box client has no answer again. That is a reason to keep the client matrix
+in `OPERATIONS.md` §8.1 current, not a reason to remove it now.
+
+#### 5.2.7 Banning what hammers the server's URLs
+
+The server has the same ban engine as a node (`termit-mn guard`), but on the server it only ever counted
+scans: a node's guard reads nginx's access log, and the server is its own web server, so the 4xx signal
+had no input. A guessed subscription token, a scanned path and a mistyped URL therefore cost a TLS
+handshake, a hash and a database lookup each, and nothing ended the loop.
+
+The fix is one file and one wiring line: every request passes a recorder, and a 4xx answer becomes one
+line in `/var/lib/termit/mn/failures.log` in the shape the guard already parses. The guard follows the
+same ladder as on a node (`security.guard.path404`: ten refusals inside five minutes for a five-minute
+ban, doubling to an hour), the ban lives in `inet termit_mn`, and the source stops reaching the listener.
+Three bounds keep the input from becoming a liability: a per-source budget of four lines per refusal the
+ladder needs, a truncation of the file above 8 MiB at start-up, and a redacted `/sub/` path, because the
+token is a capability and the log is a file on disk. The subscription budget, which was counted per
+token, also gained a per-address one: a guesser changes the token with every request, so the old counter
+never fired.
+
+The price is that a client left polling a rotated or mistyped link is banned like a guesser — five minutes,
+doubled if it persists. That is what rotation is for: it cuts off whoever still holds the old link, so a
+retired digest is never kept and the old link cannot be told from a guess by construction. A node the
+operator disabled is the exception, because the operator disabled the node and not its users: the token is
+real, the 404 is marked benign at the source, and the client is left alone. That is the trade a node
+already makes with a wrong `proxy path`, the ban is bounded, and a fresh link is the fix.
+
+### 5.3 Parked
+
+Understood, wanted, and out of every release's scope: each is waiting for a user or for something outside
+this repository to allow it, and building one early costs more than building it when the need is real.
+Parked is not dropped — the design is here so taking one up needs no second round of thinking, and the
+condition that un-parks it is written beside it.
+
+#### 5.3.1 The relay envelope inside a mesh
+
+Replication carried through the mesh's nodes instead of over a direct MN↔MN link: a UV already runs an
+always-on process and is already trusted to reach a management endpoint, so it carries opaque envelopes
+from its home MN to another MN — a bounded queue, a TTL, an ack and a per-MN quota, the envelope sealed
+and signed (`mn_id`, `seq`, `schema_version`, payload; X25519 + AEAD, Ed25519) so a relay reads ciphertext
+and cannot forge, replay or alter it. Only envelopes addressed to configured MNs, only below a size cap,
+removed on ack: the node never becomes a general relay. Encryption and signatures come from the standard
+library plus the `x/crypto` already in the module, so it adds no dependency.
+
+It sat inside §5.2.1 until 2026-11-27 and was moved out because nothing needs it yet: a mesh with two
+MNs whose paths to each other work — the only mesh this project has a plan for — replicates over the
+direct link (§5.2.1). What it buys is reachability between MNs that cannot talk directly, i.e. a NAT or
+CGNAT in front of one, a blocked path, an MN behind a node-only exit, or enough MNs that a full mesh of
+links stops being the cheaper thing. What it costs is the reason it is not free: a short poll or
+long-poll between every UV and its home MN (a new always-on network behaviour on the node, and the one
+part of it that touches §11's "direct traffic stays direct" argument), plus a second delivery path to
+test in every scenario.
+
+Un-parks when either becomes true: an MN that cannot reach another MN directly, or a mesh large enough
+that the direct links stop being the simple answer.
+
+#### 5.3.2 Parameters in the profile envelope
+
+A node reports `{kind, version}` for what it serves, and §3.6.2 records what is left of that envelope: "a
+kind whose parameters vary has no place to say so yet, and the prober has no way to read a kind it does not
+implement." §3.6.1 describes the other half of the same work: options inside the profile — XHTTP mode,
+ALPN, mux/padding, path shape — are "a small enumerated set, validated at enrollment and versioned", and
+they change the URI builder, the generator and the prober together.
+
+It was §5.1.1 until 2026-11-27 and is parked because of the rule that kept it out all along: "a map with
+no consumer is a schema nobody can check" (§3.6.1). No kind in the mesh varies its parameters today — both
+shipped kinds are the same shape on every node — so the extra field would be written by nobody and read by
+nobody. Un-parks with the first consumer: a kind whose options differ per node, or the second rendering of
+the profile (§5.2.6), which needs somewhere to say which rendering a node serves.
+
+**The consumer arrived on `dev`, 2026-11-28** (§5.2.6): `Transport` grew an additive `Options` with the
+renderings a node serves, `Serves`/`RenderingServed` read it with the kind's default when it is absent,
+and `NodeTransports(hysteria, renderings...)` fills it in. `TransportVersion` was deliberately not bumped:
+the field is in the answer, which is the side the protocol says may grow freely, so an older server
+ignores it and an older node keeps meaning what it always meant. What remains is the rest of a parameter
+set nobody has asked for yet — the XHTTP mode, ALPN and mux are still constants, and each of them waits
+for a consumer the way this field did.
+
+#### 5.3.3 The family on the MASQUE transport
+
+`warp.family` names the address family the tunnel carries, and the WireGuard outbound inside the core
+honours it: the tunnel takes that family's address and default route, and a destination of the other family
+is refused rather than sent out on the node's own address. On `usque` it is not applied — the MASQUE tunnel
+is dual-stack, and the production traces egressed over IPv6 (`2a09:…`). That is not the node's own address
+and so not the 0.5.0 leak, but it is not what the key says either. The configuration refuses a non-default
+family on that transport instead of pretending to apply it (`docs/guide/using-uv.md`), so nothing is
+silently ignored; what is missing is the knob.
+
+It was §5.1.2 until 2026-11-27 and is parked on the third-party daemon: `usque` 4.2.1's `socks` mode takes
+a bind address, a port, credentials, resolvers, an SNI and `--http2`, and its configuration file carries one
+endpoint per family but no egress-family switch — the sidecar cannot be told, and the core cannot tell it
+either, because it hands each connection to a SOCKS5 proxy as a name or an address and never sees the family
+that proxy picks. Un-parks when `usque` grows the flag, or when the core can express the rule without asking
+it (§3.8.2).
 
 ## 6. Explicitly deferred (post-v1)
 
@@ -2985,4 +3372,5 @@ below resolves the names the prose still uses.
 | M5-1 … M5-8 | §3.4.10; the production pass is §3.4.11 |
 
 New in this revision, with no old number: §1, §2, §3 and the introductions to its chapters, §4 and its
-sections, §5 and its introductions, §5.1.1, §5.1.2, §5.1.3, §5.2.5, §5.2.6, §7 and §8.
+sections, §5 and its introductions, §5.1.3, §5.2.5, §5.2.6, §5.3, §7 and §8. §5.1.1 and §5.1.2 became
+§5.3.2 and §5.3.3 on 2026-11-27, when both turned out to be blocked outside this repository.

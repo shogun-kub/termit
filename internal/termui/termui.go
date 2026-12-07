@@ -198,7 +198,7 @@ func (u *UI) menu(items []Item, free bool) (string, error) {
 		}
 		fmt.Fprintln(u.out)
 	}
-	fmt.Fprintf(u.out, "  %s%s%s%*s  %s\n", u.sty.Cyan, "q", u.sty.Reset, width-1, "", "quit")
+	fmt.Fprintf(u.out, "  %s%s%s%*s  %s\n", u.sty.Cyan, "q", u.sty.Reset, width-1, "", "Quit")
 
 	for {
 		fmt.Fprintf(u.out, "\nchoose [%s1-%d, q%s]: ", u.sty.Bold, len(numbered), u.sty.Reset)

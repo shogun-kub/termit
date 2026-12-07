@@ -1,9 +1,10 @@
 #!/bin/sh
 # Termit management server bootstrap.
 #
-# Installs the server on a Debian host from a published release: fetch it, verify its SHA-256 against
-# the release's SHA256SUMS, install `termit-mn` and its unit, give it the probe worker it needs,
-# create the configuration and start the service.
+# Installs the server on a Debian host from a published release: fetch the release archive for this
+# architecture, verify it against the release's SHA256SUMS, unpack it, install `termit-mn` and its unit,
+# give it the probe worker it needs, create the configuration and start the service. Run from an unpacked
+# archive, it installs from the tree it sits in and downloads nothing.
 #
 #   mn.sh --domain mn.example.com --email you@example.com
 #
@@ -86,7 +87,7 @@ Options:
   --no-prober              do not install the probe worker; every check is then unknown
   --dry-run                verify the downloads and print what would be done, change nothing
   --base-url URL|PATH      release directory (default: the GitHub releases page)
-  --checksum-file PATH     local SHA256SUMS, when the mirror does not serve one
+  --checksum-file PATH     local SHA256SUMS for the archive, when the mirror does not serve one
   --sha256 HEX             expected digest of the binary, for a private build
   -h, --help               this text
 
@@ -198,7 +199,7 @@ if [ -z "$DOMAIN" ] && [ -f "$CONFIG" ]; then
 fi
 [ -n "$DOMAIN" ] || die "--domain is required on a first install: it is the name the server answers on"
 
-# A local path is a file:// URL: the same code path, and the same checksum, for a mirror on a USB stick.
+# A local path is a file:// URL: the same checksum, and no downloader at all, for a mirror on a USB stick.
 case "$BASE_URL" in
 /*) BASE_URL="file://$BASE_URL" ;;
 esac
@@ -235,10 +236,20 @@ v[0-9]*.[0-9]*.[0-9]*) ;;
 esac
 
 ASSET="${PROGRAM}_${VERSION}_linux_${ARCH}"
+ARCHIVE="termit_${VERSION}_linux_${ARCH}.tar.gz"
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT INT TERM
+SELF_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 
 fetch() { # fetch URL DEST; non-zero on failure, so the caller can say what was being fetched
+	# A local mirror is a file:// URL, and cp is the only reader that always works: GNU wget has no
+	# file:// support at all, so a host without curl could not install from one it was told to use.
+	case "$1" in
+	file://*)
+		cp "${1#file://}" "$2"
+		return $?
+		;;
+	esac
 	if command -v curl >/dev/null 2>&1; then
 		curl -fsSL --retry 3 -o "$2" "$1" || return 1
 	elif command -v wget >/dev/null 2>&1; then
@@ -254,31 +265,10 @@ verify() { # verify FILE WANT; the digest is checked before anything is installe
 	[ "$actual" = "$2" ] || die "checksum mismatch for $(basename "$1"): expected $2, got $actual"
 }
 
-# The expected digest comes from one of three places, in order of precedence: --sha256, --checksum-file,
-# the release's own SHA256SUMS. There is no fourth: an unverified binary is not installed.
-sums=
-if [ -n "$EXPECTED_SHA256" ]; then
-	expected=$EXPECTED_SHA256
-	say "checksum: from --sha256"
-else
-	sums=$CHECKSUM_FILE
-	if [ -z "$sums" ]; then
-		sums="$WORK/SHA256SUMS"
-		fetch "$BASE_URL/$VERSION/SHA256SUMS" "$sums" ||
-			die "the release has no SHA256SUMS; refusing to install an unverified binary"
-	fi
-	expected=$(awk -v want="$ASSET" '
-		{ name = $2; sub(/^\*/, "", name); if (name == want) { print $1; exit } }
-	' "$sums")
-	[ -n "$expected" ] || die "$ASSET is not listed in the checksum file; refusing to install it"
-	say "checksum: from $(basename "$sums")"
-fi
-
-unitSum() { # unitSum NAME; the release's digest for a file shipped beside the binary
-	[ -n "$sums" ] || die "the unit is verified against the release's SHA256SUMS; a private build needs --checksum-file"
+sumOf() { # sumOf NAME SUMS; one file's digest out of a SHA256SUMS file
 	awk -v want="$1" '
 		{ name = $2; sub(/^\*/, "", name); if (name == want) { print $1; exit } }
-	' "$sums"
+	' "$2"
 }
 
 if [ "$LATEST" = 1 ]; then
@@ -286,18 +276,54 @@ if [ "$LATEST" = 1 ]; then
 else
 	say "release:  $VERSION ($ARCH)"
 fi
-say "fetching: $BASE_URL/$VERSION/$ASSET"
-fetch "$BASE_URL/$VERSION/$ASSET" "$WORK/$ASSET" ||
-	die "cannot download $BASE_URL/$VERSION/$ASSET"
-verify "$WORK/$ASSET" "$expected"
-chmod 0755 "$WORK/$ASSET"
 
-say "fetching: $BASE_URL/$VERSION/$PROGRAM.service"
-fetch "$BASE_URL/$VERSION/$PROGRAM.service" "$WORK/$PROGRAM.service" ||
-	die "cannot download $BASE_URL/$VERSION/$PROGRAM.service"
-serviceSum=$(unitSum "$PROGRAM.service")
+# The archives are the only place a binary is published. An operator who unpacked the release already has
+# the tree; everybody else downloads the one archive that matches the architecture and checks it against
+# the release's SHA256SUMS before a byte of it is used.
+if [ -f "$SELF_DIR/$ASSET" ]; then
+	TREE=$SELF_DIR
+	say "source:   $SELF_DIR (unpacked archive, nothing is downloaded)"
+else
+	outer=$CHECKSUM_FILE
+	if [ -z "$outer" ]; then
+		outer="$WORK/release-SHA256SUMS"
+		fetch "$BASE_URL/$VERSION/SHA256SUMS" "$outer" ||
+			die "the release has no SHA256SUMS; refusing to install an unverified archive"
+	fi
+	want=$(sumOf "$ARCHIVE" "$outer")
+	[ -n "$want" ] || die "$ARCHIVE is not listed in $(basename "$outer"); refusing to install it"
+	say "fetching: $BASE_URL/$VERSION/$ARCHIVE"
+	fetch "$BASE_URL/$VERSION/$ARCHIVE" "$WORK/$ARCHIVE" ||
+		die "cannot download $BASE_URL/$VERSION/$ARCHIVE"
+	verify "$WORK/$ARCHIVE" "$want"
+	# Its own directory: the archive's names land there, and nothing already on the host is touched.
+	mkdir "$WORK/tree"
+	tar -xzf "$WORK/$ARCHIVE" -C "$WORK/tree" || die "cannot unpack $ARCHIVE"
+	TREE=$WORK/tree
+	[ -f "$TREE/$ASSET" ] || die "$ARCHIVE holds no $ASSET"
+fi
+
+# The expected digest comes from --sha256 or the sums that travel with the binary. There is no third: an
+# unverified binary is not installed.
+if [ -n "$EXPECTED_SHA256" ]; then
+	expected=$EXPECTED_SHA256
+	say "checksum: from --sha256"
+else
+	sums=$TREE/SHA256SUMS
+	[ -f "$sums" ] || die "the release carries no SHA256SUMS; refusing to install an unverified binary"
+	expected=$(sumOf "$ASSET" "$sums")
+	[ -n "$expected" ] || die "$ASSET is not listed in the checksum file; refusing to install it"
+	say "checksum: from the release's SHA256SUMS"
+fi
+verify "$TREE/$ASSET" "$expected"
+say "verified: $expected"
+chmod 0755 "$TREE/$ASSET"
+
+sums=$TREE/SHA256SUMS
+[ -f "$TREE/$PROGRAM.service" ] || die "$ARCHIVE holds no $PROGRAM.service"
+serviceSum=$(sumOf "$PROGRAM.service" "$sums")
 [ -n "$serviceSum" ] || die "$PROGRAM.service is not listed in the checksum file"
-verify "$WORK/$PROGRAM.service" "$serviceSum"
+verify "$TREE/$PROGRAM.service" "$serviceSum"
 
 if [ "$DRY_RUN" = 1 ]; then
 	say "would install: $INSTALL_DIR/$PROGRAM, $UNIT_DIR/$PROGRAM.service"
@@ -309,9 +335,18 @@ if [ "$DRY_RUN" = 1 ]; then
 	exit 0
 fi
 
-install -m 0755 "$WORK/$ASSET" "$INSTALL_DIR/$PROGRAM"
+# An upgrade replaces the binary, and `init` below opens the registry: a schema migration moves the
+# database forward, and the previous binary then refuses a file it did not write. The archive taken here
+# is the way back, so a backup that fails stops the upgrade while nothing has changed yet.
+if [ -x "$INSTALL_DIR/$PROGRAM" ] && [ -f "$CONFIG" ]; then
+	say "backing up the registry before the upgrade"
+	"$INSTALL_DIR/$PROGRAM" backup --config "$CONFIG" ||
+		die "cannot back up the registry; nothing was changed"
+fi
+
+install -m 0755 "$TREE/$ASSET" "$INSTALL_DIR/$PROGRAM"
 say "installed: $INSTALL_DIR/$PROGRAM"
-install -m 0644 "$WORK/$PROGRAM.service" "$UNIT_DIR/$PROGRAM.service"
+install -m 0644 "$TREE/$PROGRAM.service" "$UNIT_DIR/$PROGRAM.service"
 say "installed: $UNIT_DIR/$PROGRAM.service"
 
 # `termit-mn init` writes the configuration, the database, the master key and the first admin token. On

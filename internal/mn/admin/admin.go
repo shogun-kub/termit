@@ -17,6 +17,7 @@ import (
 	"net"
 	"time"
 
+	"github.com/shogun-kub/termit/internal/mn/config"
 	"github.com/shogun-kub/termit/internal/mn/sched"
 	"github.com/shogun-kub/termit/internal/mn/secret"
 	"github.com/shogun-kub/termit/internal/mn/store"
@@ -77,6 +78,9 @@ type Service struct {
 	// Server is what the process knows about itself: version, uptime, whether checks can run. It is
 	// filled by `termit-mn serve`; a zero value is reported as unknown rather than as a healthy server.
 	Server ServerInfo
+	// Mesh is the configured peer set, so `mesh.state` can report each peer by the name the operator gave
+	// it. Empty is a single-server mesh, and the operation then answers with no peers.
+	Mesh config.Mesh
 }
 
 // New validates the wiring.
@@ -132,6 +136,14 @@ func (s *Service) Handle(ctx context.Context, req Request) (any, *Error) {
 		return s.rotateSubToken(ctx, req.Args)
 	case "server.state":
 		return s.serverState(ctx)
+	case "mesh.state":
+		return s.meshState(ctx)
+	case "home.handoff":
+		return s.handoff(ctx, req.Args)
+	case "home.adopt":
+		return s.adopt(ctx, req.Args)
+	case "epoch.rotate":
+		return s.rotateEpoch(ctx)
 	default:
 		return nil, &Error{Code: CodeBadRequest, Detail: fmt.Sprintf("unknown operation %q", req.Op)}
 	}
@@ -275,6 +287,9 @@ func (s *Service) createInvite(ctx context.Context, raw json.RawMessage) (any, *
 
 type inviteIDArgs struct {
 	ID string `json:"id"`
+	// Force lets uv.forget drop this server's copy of a row another server homes. Every other operation
+	// ignores it; a copy that was never this server's to announce is deletable, and that is the whole case.
+	Force bool `json:"force"`
 }
 
 func (s *Service) revokeInvite(ctx context.Context, raw json.RawMessage) (any, *Error) {
@@ -310,6 +325,17 @@ type NodeView struct {
 	CredentialEpoch int        `json:"credential_epoch"`
 	HasAgentKey     bool       `json:"has_agent_key"`
 	HasSubToken     bool       `json:"has_sub_token"`
+	// HomeMN is the server that owns this row, when it is not the one being asked: an operator has to be
+	// able to see that a node lives elsewhere, and since when (HomeTerm counts handoffs and adoptions).
+	HomeMN   string `json:"home_mn,omitempty"`
+	HomeTerm int64  `json:"home_term,omitempty"`
+	// Egress is where this server last measured the node's proxy traffic leaving from, and EgressWant
+	// what the node says its configuration asks for. The two differ when the tunnel is down and
+	// fail-open is on: traffic leaves directly while the owner asked for WARP.
+	Egress     string     `json:"egress,omitempty"`
+	EgressIP   string     `json:"egress_ip,omitempty"`
+	EgressWant string     `json:"egress_want,omitempty"`
+	EgressAt   *time.Time `json:"egress_at,omitempty"`
 }
 
 func view(uv store.UV) NodeView {
@@ -320,6 +346,8 @@ func view(uv store.UV) NodeView {
 		LastRequestIP: uv.LastRequestIP, AgentVersion: uv.AgentVersion,
 		FailedCycles: uv.FailedCycles, CredentialEpoch: uv.CredentialEpoch,
 		HasAgentKey: uv.AgentKeyHash != "", HasSubToken: uv.SubTokenHash != "",
+		HomeMN: uv.HomeMN, HomeTerm: uv.HomeTerm,
+		Egress: uv.Egress, EgressIP: uv.EgressIP, EgressWant: uv.EgressWant, EgressAt: uv.EgressAt,
 	}
 }
 
@@ -344,6 +372,9 @@ type uvShowResult struct {
 	// A node that declares two and is probed on one shows the gap instead of hiding it behind "ok".
 	Transports      []string `json:"transports,omitempty"`
 	ProbedTransport string   `json:"probed_transport,omitempty"`
+	// ProbedVantage is the peer that produced the last check, when it came from one: a node this
+	// server could not reach, judged from another network (docs/IMPLEMENTATION_PLAN.md §5.2.4).
+	ProbedVantage string `json:"probed_vantage,omitempty"`
 	// Checks is the node's recent history, newest first: both the server's probes and the node's own
 	// self-reports, because "the box is broken" and "the path to it is broken" look the same in a
 	// single row and different in a series.
@@ -382,6 +413,7 @@ func (s *Service) showUV(ctx context.Context, raw json.RawMessage) (any, *Error)
 	}
 	if result.Check != nil {
 		result.ProbedTransport = checkTransport(result.Check.DetailJSON)
+		result.ProbedVantage = checkVantage(result.Check.DetailJSON)
 	}
 	return result, nil
 }
@@ -397,6 +429,17 @@ func checkTransport(detail string) string {
 		return ""
 	}
 	return payload.Transport
+}
+
+// checkVantage reads the peer a probe row came from. An empty answer means this server measured it.
+func checkVantage(detail string) string {
+	var payload struct {
+		Vantage string `json:"vantage"`
+	}
+	if json.Unmarshal([]byte(detail), &payload) != nil {
+		return ""
+	}
+	return payload.Vantage
 }
 
 // resolveUV accepts either a node id or a domain, because an operator reads domains and copies ids.
@@ -480,8 +523,27 @@ func (s *Service) forgetUV(ctx context.Context, raw json.RawMessage) (any, *Erro
 		return nil, refused
 	}
 	if node.State != store.StateRemoved {
-		return nil, &Error{Code: CodeConflict,
-			Detail: fmt.Sprintf("node %s is %s; remove it first, and only then forget it", node.ID, node.State)}
+		if !args.Force {
+			return nil, &Error{Code: CodeConflict,
+				Detail: fmt.Sprintf("node %s is %s; remove it first, and only then forget it", node.ID, node.State)}
+		}
+		// A row another server homes is this server's copy, not its node: dropping it is a local repair for
+		// the two-records-for-one-domain case, and the peer keeps the authority it has.
+		dropped, err := s.Store.DropUV(ctx, node.ID)
+		if err != nil {
+			if errors.Is(err, store.ErrNotFound) {
+				return nil, &Error{Code: CodeNotFound, Detail: "no such node"}
+			}
+			return nil, &Error{Code: CodeConflict, Detail: err.Error()}
+		}
+		if err := s.Store.AppendAudit(ctx, store.AuditRecord{
+			At: s.Now().UTC(), Actor: "admin", Action: "uv.forget", Target: dropped.ID,
+			DetailJSON: fmt.Sprintf(`{"domain":%q,"foreign":true,"home":%q}`, dropped.Domain, dropped.HomeMN),
+		}); err != nil {
+			return nil, &Error{Code: CodeInternal, Detail: err.Error()}
+		}
+		return map[string]any{"id": dropped.ID, "domain": dropped.Domain, "forgotten": true,
+			"home": dropped.HomeMN}, nil
 	}
 	if err := s.Store.ForgetUV(ctx, node.ID); err != nil {
 		if errors.Is(err, store.ErrNotFound) {

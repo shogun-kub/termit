@@ -3,10 +3,12 @@ package store_test
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -480,7 +482,7 @@ func TestTransportsAreReplacedNotMerged(t *testing.T) {
 	if err := s.CreateUV(ctx, uv); err != nil {
 		t.Fatalf("CreateUV: %v", err)
 	}
-	if err := s.SetUVTransports(ctx, uv.ID, []string{"vless", "hysteria2"}); err != nil {
+	if err := s.SetUVTransports(ctx, uv.ID, []string{"vless", "hysteria2"}, nil); err != nil {
 		t.Fatalf("SetUVTransports: %v", err)
 	}
 	got, err := s.UVTransports(ctx)
@@ -490,7 +492,7 @@ func TestTransportsAreReplacedNotMerged(t *testing.T) {
 	if len(got[uv.ID]) != 2 {
 		t.Fatalf("got %v, want two kinds", got[uv.ID])
 	}
-	if err := s.SetUVTransports(ctx, uv.ID, []string{"vless"}); err != nil {
+	if err := s.SetUVTransports(ctx, uv.ID, []string{"vless"}, nil); err != nil {
 		t.Fatalf("SetUVTransports: %v", err)
 	}
 	got, err = s.UVTransports(ctx)
@@ -519,12 +521,25 @@ func TestOpenMigratesFromFive(t *testing.T) {
 	if err := s.Close(); err != nil {
 		t.Fatalf("Close: %v", err)
 	}
-	// Put the file back the way a build without the transport table left it.
+	// Put the file back the way a build without the transport table, the home column and the journal left
+	// it: version 5 knows none of them.
 	raw, err := sql.Open("sqlite", "file:"+path)
 	if err != nil {
 		t.Fatalf("open raw: %v", err)
 	}
-	for _, query := range []string{"DROP TABLE uv_transport", "PRAGMA user_version = 5"} {
+	for _, query := range []string{
+		"DROP TABLE uv_transport",
+		"DROP TABLE IF EXISTS replication_event",
+		"DROP TABLE IF EXISTS replication_cursor",
+		"DROP TABLE IF EXISTS mesh_report",
+		"ALTER TABLE uv DROP COLUMN home_mn",
+		"ALTER TABLE uv DROP COLUMN home_term",
+		"ALTER TABLE uv DROP COLUMN egress",
+		"ALTER TABLE uv DROP COLUMN egress_ip",
+		"ALTER TABLE uv DROP COLUMN egress_want",
+		"ALTER TABLE uv DROP COLUMN egress_at",
+		"PRAGMA user_version = 5",
+	} {
 		if _, err := raw.Exec(query); err != nil {
 			t.Fatalf("%s: %v", query, err)
 		}
@@ -546,5 +561,147 @@ func TestOpenMigratesFromFive(t *testing.T) {
 	}
 	if _, err := s.UVByID(ctx, uv.ID); err != nil {
 		t.Fatalf("the node was lost in the migration: %v", err)
+	}
+}
+
+// The renderings belong to the TLS kind, survive a rewrite, and are cleared by a report that carries none —
+// the same rule as the kinds, for the same reason: a node that stopped serving one must lose its link.
+func TestTheRenderingsAreStoredBesideTheKind(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s := openTestStore(t)
+	node := enrolled(t, s, "uv_one", "one.example.com")
+
+	if err := s.SetUVTransports(ctx, node.ID, []string{"vless", "hysteria2"}, []string{"websocket"}); err != nil {
+		t.Fatalf("SetUVTransports: %v", err)
+	}
+	renderings, err := s.UVRenderings(ctx)
+	if err != nil {
+		t.Fatalf("UVRenderings: %v", err)
+	}
+	if got := renderings[node.ID]; len(got) != 1 || got[0] != "websocket" {
+		t.Errorf("stored renderings = %v, want [websocket]", got)
+	}
+	kinds, err := s.UVTransports(ctx)
+	if err != nil {
+		t.Fatalf("UVTransports: %v", err)
+	}
+	if got := kinds[node.ID]; len(got) != 2 {
+		t.Errorf("the kinds changed: %v", got)
+	}
+
+	if err := s.SetUVTransports(ctx, node.ID, []string{"vless"}, nil); err != nil {
+		t.Fatalf("SetUVTransports: %v", err)
+	}
+	renderings, err = s.UVRenderings(ctx)
+	if err != nil {
+		t.Fatalf("UVRenderings: %v", err)
+	}
+	if got := renderings[node.ID]; len(got) != 0 {
+		t.Errorf("a report without renderings left %v behind", got)
+	}
+}
+
+// The measurement is a fact about the node, so it lives on the row and travels with it. An empty measurement
+// keeps the previous one: a probe that could not tell must not erase what it said before.
+func TestTheMeasuredEgressIsStoredAndKept(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s := openTestStore(t)
+	node := testUV("uv_one", "one.example.com")
+	if err := s.CreateUV(ctx, node); err != nil {
+		t.Fatalf("CreateUV: %v", err)
+	}
+	at := time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC)
+	if err := s.SetUVEgress(ctx, node.ID, "warp", "104.28.1.2", "warp", at); err != nil {
+		t.Fatalf("SetUVEgress: %v", err)
+	}
+	got, err := s.UVByID(ctx, node.ID)
+	if err != nil {
+		t.Fatalf("UVByID: %v", err)
+	}
+	if got.Egress != "warp" || got.EgressIP != "104.28.1.2" || got.EgressWant != "warp" {
+		t.Errorf("stored egress = %q %q %q", got.Egress, got.EgressIP, got.EgressWant)
+	}
+	if got.EgressAt == nil || !got.EgressAt.Equal(at) {
+		t.Errorf("egress_at = %v, want %v", got.EgressAt, at)
+	}
+
+	if err := s.SetUVEgress(ctx, node.ID, "", "", "", at.Add(time.Hour)); err != nil {
+		t.Fatalf("SetUVEgress(empty): %v", err)
+	}
+	got, err = s.UVByID(ctx, node.ID)
+	if err != nil {
+		t.Fatalf("UVByID: %v", err)
+	}
+	if got.Egress != "warp" || got.EgressIP != "104.28.1.2" {
+		t.Errorf("an unmeasurable probe erased the fact: %q %q", got.Egress, got.EgressIP)
+	}
+}
+
+// The intention and the measurement arrive on different schedules and neither may erase the other: a sync that
+// says "warp" after a probe measured "direct" is exactly the mismatch the operator has to see.
+func TestTheWantedEgressIsKeptApartFromTheMeasurement(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s := openTestStore(t)
+	node := testUV("uv_one", "one.example.com")
+	if err := s.CreateUV(ctx, node); err != nil {
+		t.Fatalf("CreateUV: %v", err)
+	}
+	at := time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC)
+	if err := s.SetUVEgress(ctx, node.ID, "direct", "203.0.113.9", "", at); err != nil {
+		t.Fatalf("SetUVEgress: %v", err)
+	}
+	if err := s.SetUVEgressWant(ctx, node.ID, "warp"); err != nil {
+		t.Fatalf("SetUVEgressWant: %v", err)
+	}
+	got, err := s.UVByID(ctx, node.ID)
+	if err != nil {
+		t.Fatalf("UVByID: %v", err)
+	}
+	if got.Egress != "direct" || got.EgressWant != "warp" {
+		t.Errorf("egress = %q, want = %q; the second write must not touch the first", got.Egress, got.EgressWant)
+	}
+	if err := s.SetUVEgressWant(ctx, node.ID, ""); err != nil {
+		t.Fatalf("SetUVEgressWant(empty): %v", err)
+	}
+	got, err = s.UVByID(ctx, node.ID)
+	if err != nil {
+		t.Fatalf("UVByID: %v", err)
+	}
+	if got.EgressWant != "warp" {
+		t.Errorf("an empty report erased the intention: %q", got.EgressWant)
+	}
+}
+
+// The CLI decodes this over the admin socket with snake_case tags. Without them the row marshalled with Go
+// field names, the class and the latency silently decoded as zero, and `uv show` printed "failed ()" for
+// every failure — the lab found it (docs/IMPLEMENTATION_PLAN.md §5.2.4).
+func TestACheckRowKeepsItsWireShape(t *testing.T) {
+	t.Parallel()
+	at := time.Date(2026, 11, 28, 16, 20, 44, 0, time.UTC)
+	body, err := json.Marshal(store.Check{
+		ID: 1, UVID: "uv_1", At: at, Kind: "probe", OK: false,
+		LatencyMS: 1200, ErrorClass: "timeout", DetailJSON: `{"transport":"vless"}`,
+	})
+	if err != nil {
+		t.Fatalf("Marshal: %v", err)
+	}
+	for _, want := range []string{`"at"`, `"ok"`, `"kind"`, `"latency_ms"`, `"error_class"`, `"detail"`} {
+		if !strings.Contains(string(body), want) {
+			t.Errorf("the row is missing %s: %s", want, body)
+		}
+	}
+	var decoded struct {
+		OK         bool   `json:"ok"`
+		LatencyMS  int    `json:"latency_ms"`
+		ErrorClass string `json:"error_class"`
+	}
+	if err := json.Unmarshal(body, &decoded); err != nil {
+		t.Fatalf("Unmarshal: %v", err)
+	}
+	if decoded.LatencyMS != 1200 || decoded.ErrorClass != "timeout" {
+		t.Errorf("decoded = %+v", decoded)
 	}
 }

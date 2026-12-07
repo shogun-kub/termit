@@ -22,6 +22,7 @@ import (
 	"github.com/shogun-kub/termit/internal/mn/config"
 	"github.com/shogun-kub/termit/internal/mn/enroll"
 	"github.com/shogun-kub/termit/internal/mn/metrics"
+	"github.com/shogun-kub/termit/internal/mn/probe"
 	"github.com/shogun-kub/termit/internal/mn/store"
 	"github.com/shogun-kub/termit/internal/proto"
 	"github.com/shogun-kub/termit/internal/version"
@@ -51,6 +52,9 @@ type Options struct {
 	SyncInterval  time.Duration
 	// MinSyncDelay is how long a fresh node waits before its first own cycle.
 	MinSyncDelay time.Duration
+	// MinAgentVersion is the oldest node build the server declares it supports, sent in every sync
+	// answer. Empty means it declares none. Read at startup, so a change needs a restart.
+	MinAgentVersion string
 	// MeshPoll is how often a node may ask /healthz whether the mesh changed. Zero turns the poll off
 	// and every node learns a join at its next scheduled sync.
 	MeshPoll time.Duration
@@ -67,20 +71,33 @@ type Options struct {
 	// ProberUp says whether checks can actually run. The server keeps serving either way; this is
 	// what makes "every node is unknown" visible instead of mysterious.
 	ProberUp bool
+	// Prober runs one check and returns its result. Set when this server may be asked by a peer
+	// what it sees of a node (docs/IMPLEMENTATION_PLAN.md §5.2.4); nil means it answers 503.
+	Prober func(ctx context.Context, target probe.Target) (probe.Result, error)
 	// CertPath is the server's own certificate; its expiry is a gauge, because a management server
 	// that renews only on restart is a failure an alert should catch.
 	CertPath string
 	// Decoy is the masking site served at / and for every path the API does not claim. Nil means none:
 	// a test, or an operator who turned it off, gets the bare 404.
 	Decoy *decoy.Site
+	// FailureLog is where refused requests are written for the ban engine; empty turns the input off.
+	// A node's guard reads nginx's access log, and the server has no nginx in front of it, so it writes
+	// the same shape itself.
+	FailureLog string
+	// FailureLines and FailureWindow bound the lines one source may add inside the window. The guard
+	// bans long before the budget is spent, and a flood cannot grow the file without bound.
+	FailureLines  int
+	FailureWindow time.Duration
 }
 
 // Handler is the router plus its state.
 type Handler struct {
-	opts    Options
-	limiter *limiter
-	subs    *limiter
-	mux     *http.ServeMux
+	opts     Options
+	limiter  *limiter
+	subs     *limiter
+	subsrc   *limiter
+	failures *failureLog
+	mux      *http.ServeMux
 }
 
 // Subscription limits are looser than enrollment's and counted separately. An enrollment limit
@@ -91,6 +108,10 @@ type Handler struct {
 const (
 	subscriptionAttempts = 60
 	subscriptionWindow   = 15 * time.Minute
+	// subscriptionSourceAttempts is the per-address budget: one household fetching several subscriptions
+	// is normal, so it is looser than the per-token one. It is also the only budget a guesser cannot
+	// dodge, because every guessed token is a new key and the per-token counter starts over.
+	subscriptionSourceAttempts = 2 * subscriptionAttempts
 )
 
 // New builds the router.
@@ -113,8 +134,18 @@ func New(opts Options) (*Handler, error) {
 	if opts.Window == 0 {
 		opts.Window = 15 * time.Minute
 	}
+	if opts.FailureLog != "" {
+		if opts.FailureLines <= 0 {
+			opts.FailureLines = defaultFailureLines
+		}
+		if opts.FailureWindow <= 0 {
+			opts.FailureWindow = defaultFailureWindow
+		}
+	}
 	h := &Handler{opts: opts, limiter: newLimiter(opts.Attempts, opts.Window, opts.Now),
-		subs: newLimiter(subscriptionAttempts, subscriptionWindow, opts.Now)}
+		subs:   newLimiter(subscriptionAttempts, subscriptionWindow, opts.Now),
+		subsrc: newLimiter(subscriptionSourceAttempts, subscriptionWindow, opts.Now)}
+	h.failures = newFailureLog(opts.FailureLog, opts.FailureLines, opts.FailureWindow, opts.Now)
 	if h.opts.APIPrefix == "" {
 		h.opts.APIPrefix = config.DefaultAPIPrefix
 	}
@@ -127,6 +158,16 @@ func New(opts Options) (*Handler, error) {
 	h.mux.HandleFunc("POST "+prefix+"/agent/sync", h.sync)
 	h.mux.HandleFunc("POST "+prefix+"/agent/unblock", h.unblock)
 	h.mux.HandleFunc("POST "+prefix+"/agent/relocate", h.relocate)
+
+	// The replication endpoints a peer reads to keep its copy of this registry in step. They live under
+	// the prefix like everything else, and the mesh credential — not the configuration — is the boundary,
+	// so a server whose mesh is not configured yet still answers and can be added later without a restart.
+	h.mux.HandleFunc("GET "+prefix+"/peer/snapshot", h.peerSnapshot)
+	h.mux.HandleFunc("GET "+prefix+"/peer/events", h.peerEvents)
+	h.mux.HandleFunc("POST "+prefix+"/peer/report", h.peerReport)
+	h.mux.HandleFunc("POST "+prefix+proto.PeerProbePath, h.peerProbe)
+	h.mux.HandleFunc("GET "+prefix+"/peer/state", h.peerState)
+	h.mux.HandleFunc("POST "+prefix+"/peer/handoff", h.peerHandoff)
 	// Metrics stay where a scrape configuration expects them, and are refused off loopback: the path is
 	// not a secret, the access is.
 	h.mux.HandleFunc("GET /metrics", h.metrics)
@@ -144,8 +185,17 @@ func New(opts Options) (*Handler, error) {
 	return h, nil
 }
 
-// ServeHTTP makes Handler an http.Handler.
-func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) { h.mux.ServeHTTP(w, r) }
+// ServeHTTP makes Handler an http.Handler. Every answer passes the refusal recorder, which is what gives
+// the ban engine on this host the same input a node's guard gets from nginx.
+func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if h.failures == nil {
+		h.mux.ServeHTTP(w, r)
+		return
+	}
+	recorder := &statusRecorder{ResponseWriter: w}
+	h.mux.ServeHTTP(recorder, r)
+	h.failures.record(r, recorder)
+}
 
 func (h *Handler) health(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)

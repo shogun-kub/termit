@@ -72,15 +72,26 @@ func (a *application) runSync(args []string) int {
 	remote := agent.Remote{BaseURL: cfg.MN.URL, CAFile: cfg.MN.CAFile, CertPin: agent.CertFingerprint(install.LeafCertPath(cfg))}
 	// Only what the TLS profile cannot say: an older server decodes the body strictly and rejects the
 	// field, and absent already means `vless`.
-	if cfg.Hysteria != nil {
+	switch {
+	case cfg.Profile.WebSockets():
+		remote.Transports = proto.NodeTransports(cfg.Hysteria != nil,
+			proto.RenderingXHTTP, proto.RenderingWebSocket)
+	case cfg.Hysteria != nil:
 		remote.Transports = proto.NodeTransports(true)
 	}
+	remote.Egress = egressWant(cfg)
 	answer, err := remote.Fetch(ctx, st.Credentials.AgentKey, proto.SyncRequest{AgentVersion: version.Agent("termit-uv")})
 	if err != nil {
 		fmt.Fprintf(stderr, "termit-uv sync: %v\n", err)
 		return exitFailure
 	}
 
+	if answer.ReadOnly {
+		// A replica answered with the last state the home published: applying it keeps the node serving,
+		// and saying so keeps an operator from reading "in sync" as "the home is fine".
+		fmt.Fprintf(stdout, "read-only: homed by %s, which did not answer; this is its last published state\n",
+			answer.Home)
+	}
 	if *verbose {
 		fmt.Fprintf(stdout, "self: %s (%s) state=%s\n", answer.Self.Domain, answer.Self.ID, answer.Self.State)
 		for _, peer := range answer.Peers {
@@ -142,11 +153,7 @@ func (a *application) runSync(args []string) int {
 	if answer.MeshGeneration != "" {
 		st.MeshGeneration = answer.MeshGeneration
 	}
-	if answer.ServerVersion != "" {
-		// The menu's update offer and `upgrade` read this without touching the network; the agent's
-		// cycle keeps the same field, and the command must not leave it a day behind.
-		st.ServerVersion = answer.ServerVersion
-	}
+	agent.RememberServer(st, answer)
 	poll := answer.Policy.MeshPollSeconds
 	st.MeshPollSeconds = &poll
 	agent.RememberSubscription(st, answer)
@@ -193,4 +200,14 @@ func (a *application) runSync(args []string) int {
 		fmt.Fprintf(stderr, "termit-uv sync: the client options page could not be refreshed: %v\n", err)
 	}
 	return exitOK
+}
+
+// egressWant is what this node's configuration asks the egress to be. The server compares it with what
+// it measures through the tunnel; a node whose tunnel is down and fail-open is on reports "warp" and
+// is measured as "direct", which is the case the owner has to see.
+func egressWant(cfg *config.Config) string {
+	if cfg != nil && cfg.Warp.UsesWarp() {
+		return "warp"
+	}
+	return "direct"
 }

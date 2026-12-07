@@ -25,7 +25,21 @@ CREATE TABLE IF NOT EXISTS uv (
     notes           TEXT NOT NULL DEFAULT '',
     next_check_at   TEXT,
     last_check_at   TEXT,
-    cert_sha256     TEXT NOT NULL DEFAULT ''
+    cert_sha256     TEXT NOT NULL DEFAULT '',
+    -- home_mn is the management server that owns this row. Empty means "this one", which is every row
+    -- written before the mesh existed; a replica stores the origin's id here and may never write a row
+    -- it does not home (docs/IMPLEMENTATION_PLAN.md §5.2.1).
+    home_mn         TEXT NOT NULL DEFAULT '',
+-- home_term counts home roles: a handoff increments it, so a server that lost a node cannot win a merge
+-- with a stale write. 0 is every row that has never been handed over.
+    home_term       INTEGER NOT NULL DEFAULT 0,
+    -- What this server measured of the node's egress, and what the node said it asks for. Both are
+    -- empty until something writes them; a reader treats the empty case as "unknown", never as
+    -- "direct".
+    egress          TEXT NOT NULL DEFAULT '',
+    egress_ip       TEXT NOT NULL DEFAULT '',
+    egress_want     TEXT NOT NULL DEFAULT '',
+    egress_at       TEXT
 );
 
 CREATE INDEX IF NOT EXISTS uv_state ON uv (state);
@@ -99,5 +113,36 @@ CREATE INDEX IF NOT EXISTS audit_at ON audit (at);
 CREATE TABLE IF NOT EXISTS uv_transport (
     uv_id TEXT NOT NULL,
     kind  TEXT NOT NULL,
+    -- The renderings of the TLS profile, comma-separated: empty on every other kind, and on a node
+    -- that reported none, which is read as the profile's default.
+    renderings TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (uv_id, kind)
+);
+
+-- The mesh's journal: one append-only log per management server, keyed by that server's id and a
+-- sequence that only ever grows. A peer applies it in order and records how far it got; a peer that is
+-- new or too far behind starts from a snapshot instead (docs/IMPLEMENTATION_PLAN.md §5.2.1).
+CREATE TABLE IF NOT EXISTS replication_event (
+    mn_id   TEXT NOT NULL,
+    seq     INTEGER NOT NULL,
+    at      TEXT NOT NULL,
+    kind    TEXT NOT NULL,
+    payload BLOB NOT NULL,
+    PRIMARY KEY (mn_id, seq)
+);
+
+-- How far this server has applied another server's log. Its absence means "nothing applied yet".
+CREATE TABLE IF NOT EXISTS replication_cursor (
+    mn_id TEXT PRIMARY KEY,
+    seq   INTEGER NOT NULL
+);
+
+-- A node's self-report that arrived at a replica while its home was unreachable: the home applies it when
+-- it is back, so a node talking to the other half of the mesh loses nothing (IMPLEMENTATION_PLAN.md §5.2.1
+-- decision 3). One row per node — a newer report replaces an older one, because the report is a complete
+-- statement of what the node serves, not an increment.
+CREATE TABLE IF NOT EXISTS mesh_report (
+    uv_id   TEXT PRIMARY KEY,
+    at      TEXT NOT NULL,
+    payload BLOB NOT NULL
 );

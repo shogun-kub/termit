@@ -1,8 +1,10 @@
 #!/bin/sh
 # Termit node bootstrap.
 #
-# Installs one node on a Debian host: fetch a release, verify its SHA-256 against the release's
-# SHA256SUMS, install the binary, then let `termit-uv init` converge the host and `termit-uv enroll` register it.
+# Installs one node on a Debian host: fetch the release archive for this architecture, verify it against
+# the release's SHA256SUMS, unpack it, install the binary, then let `termit-uv init` converge the host and
+# `termit-uv enroll` register it. Run from an unpacked archive, it installs from the tree it sits in and
+# downloads nothing.
 #
 # Nothing here is interactive and nothing is piped from a branch: without --version the release is the
 # newest published one, the checksum is checked before the binary is installed, and a mismatch aborts
@@ -86,11 +88,15 @@ Options:
   --wizard                 install, then ask every question instead of taking the flags above
   --dry-run                report what `termit-uv init` would change, touch nothing
   --base-url URL|PATH      release directory (default: the GitHub releases page)
-  --checksum-file PATH     local SHA256SUMS, when the mirror does not serve one
+  --checksum-file PATH     local SHA256SUMS for the archive, when the mirror does not serve one
   --sha256 HEX             expected digest of the binary, for a private build
   --install-dir DIR        where the binary goes (default: /usr/bin)
   --config PATH            configuration path (default: /etc/termit/uv/config.yaml)
   -h, --help               this text
+
+A release is one archive per architecture. Unpack it and run `./uv.sh` from the directory it made, and
+nothing is downloaded; run the script on its own and it fetches the archive, checks it against the
+release's SHA256SUMS, and installs the binary from it.
 
 The invite code is a secret: it is passed on the command line, so it appears in `ps` for the duration
 of the run. Revoke it afterwards if that matters to you (`termit-mn invite revoke`).
@@ -210,7 +216,7 @@ aarch64 | arm64) ARCH=arm64 ;;
 *) die "unsupported architecture $(uname -m); Termit ships linux/amd64 and linux/arm64" ;;
 esac
 
-# A local path is a file:// URL: the same code path, and the same checksum, for a mirror on a USB stick.
+# A local path is a file:// URL: the same checksum, and no downloader at all, for a mirror on a USB stick.
 case "$BASE_URL" in
 /*) BASE_URL="file://$BASE_URL" ;;
 esac
@@ -247,10 +253,20 @@ v[0-9]*.[0-9]*.[0-9]*) ;;
 esac
 
 ASSET="${PROGRAM}_${VERSION}_linux_${ARCH}"
+ARCHIVE="termit_${VERSION}_linux_${ARCH}.tar.gz"
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT INT TERM
+SELF_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 
 fetch() { # fetch URL DEST; non-zero on failure, so the caller can say what was being fetched
+	# A local mirror is a file:// URL, and cp is the only reader that always works: GNU wget has no
+	# file:// support at all, so a host without curl could not install from one it was told to use.
+	case "$1" in
+	file://*)
+		cp "${1#file://}" "$2"
+		return $?
+		;;
+	esac
 	if command -v curl >/dev/null 2>&1; then
 		curl -fsSL --retry 3 -o "$2" "$1" || return 1
 	elif command -v wget >/dev/null 2>&1; then
@@ -260,50 +276,73 @@ fetch() { # fetch URL DEST; non-zero on failure, so the caller can say what was 
 	fi
 }
 
-# The expected digest comes from one of three places, in order of precedence: --sha256, --checksum-file,
-# the release's own SHA256SUMS. There is no fourth: an unverified binary is not installed.
-expected=
-if [ -n "$EXPECTED_SHA256" ]; then
-	expected=$EXPECTED_SHA256
-	say "checksum: from --sha256"
-else
-	sums=$CHECKSUM_FILE
-	if [ -z "$sums" ]; then
-		sums="$WORK/SHA256SUMS"
-		fetch "$BASE_URL/$VERSION/SHA256SUMS" "$sums" ||
-			die "the release has no SHA256SUMS; refusing to install an unverified binary"
-	fi
-	expected=$(awk -v want="$ASSET" '
+verify() { # verify FILE WANT; the digest is checked before anything is installed
+	command -v sha256sum >/dev/null 2>&1 || die "sha256sum is not available"
+	actual=$(sha256sum "$1" | awk '{ print $1 }')
+	[ "$actual" = "$2" ] || die "checksum mismatch for $(basename "$1"): expected $2, got $actual"
+}
+
+sumOf() { # sumOf NAME SUMS; one file's digest out of a SHA256SUMS file
+	awk -v want="$1" '
 		{ name = $2; sub(/^\*/, "", name); if (name == want) { print $1; exit } }
-	' "$sums")
-	[ -n "$expected" ] || die "$ASSET is not listed in the checksum file; refusing to install it"
-	say "checksum: from $(basename "$sums")"
-fi
+	' "$2"
+}
 
 if [ "$LATEST" = 1 ]; then
 	say "release:  $VERSION ($ARCH, the newest published one; pin one with --version)"
 else
 	say "release:  $VERSION ($ARCH)"
 fi
-say "fetching: $BASE_URL/$VERSION/$ASSET"
-fetch "$BASE_URL/$VERSION/$ASSET" "$WORK/$ASSET" ||
-	die "cannot download $BASE_URL/$VERSION/$ASSET"
 
-command -v sha256sum >/dev/null 2>&1 || die "sha256sum is not available"
-actual=$(sha256sum "$WORK/$ASSET" | awk '{ print $1 }')
-if [ "$actual" != "$expected" ]; then
-	die "checksum mismatch for $ASSET: expected $expected, got $actual"
+# The archives are the only place a binary is published. An operator who unpacked the release already has
+# the tree; everybody else downloads the one archive that matches the architecture and checks it against
+# the release's SHA256SUMS before a byte of it is used.
+if [ -f "$SELF_DIR/$ASSET" ]; then
+	TREE=$SELF_DIR
+	say "source:   $SELF_DIR (unpacked archive, nothing is downloaded)"
+else
+	outer=$CHECKSUM_FILE
+	if [ -z "$outer" ]; then
+		outer="$WORK/release-SHA256SUMS"
+		fetch "$BASE_URL/$VERSION/SHA256SUMS" "$outer" ||
+			die "the release has no SHA256SUMS; refusing to install an unverified archive"
+	fi
+	want=$(sumOf "$ARCHIVE" "$outer")
+	[ -n "$want" ] || die "$ARCHIVE is not listed in $(basename "$outer"); refusing to install it"
+	say "fetching: $BASE_URL/$VERSION/$ARCHIVE"
+	fetch "$BASE_URL/$VERSION/$ARCHIVE" "$WORK/$ARCHIVE" ||
+		die "cannot download $BASE_URL/$VERSION/$ARCHIVE"
+	verify "$WORK/$ARCHIVE" "$want"
+	# Its own directory: the archive's names land there, and nothing already on the host is touched.
+	mkdir "$WORK/tree"
+	tar -xzf "$WORK/$ARCHIVE" -C "$WORK/tree" || die "cannot unpack $ARCHIVE"
+	TREE=$WORK/tree
+	[ -f "$TREE/$ASSET" ] || die "$ARCHIVE holds no $ASSET"
 fi
-say "verified: $actual"
-chmod 0755 "$WORK/$ASSET"
+
+# The expected digest comes from --sha256 or the sums that travel with the binary. There is no third: an
+# unverified binary is not installed.
+if [ -n "$EXPECTED_SHA256" ]; then
+	expected=$EXPECTED_SHA256
+	say "checksum: from --sha256"
+else
+	sums=$TREE/SHA256SUMS
+	[ -f "$sums" ] || die "the release carries no SHA256SUMS; refusing to install an unverified binary"
+	expected=$(sumOf "$ASSET" "$sums")
+	[ -n "$expected" ] || die "$ASSET is not listed in the checksum file; refusing to install it"
+	say "checksum: from the release's SHA256SUMS"
+fi
+verify "$TREE/$ASSET" "$expected"
+say "verified: $expected"
+chmod 0755 "$TREE/$ASSET"
 
 if [ "$DRY_RUN" = 1 ]; then
-	# The binary is verified but not installed: it runs from the download directory so the host is
+	# The binary is verified but not installed: it runs from the unpacked tree so the host is
 	# untouched even when the download itself is suspect.
 	say "dry run: nothing is installed and nothing is changed"
-	PROGRAM_BIN="$WORK/$ASSET"
+	PROGRAM_BIN="$TREE/$ASSET"
 else
-	install -m 0755 "$WORK/$ASSET" "$INSTALL_DIR/$PROGRAM"
+	install -m 0755 "$TREE/$ASSET" "$INSTALL_DIR/$PROGRAM"
 	say "installed: $INSTALL_DIR/$PROGRAM"
 	PROGRAM_BIN="$INSTALL_DIR/$PROGRAM"
 fi

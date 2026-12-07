@@ -11,7 +11,7 @@ look in.
 ```bash
 termit-uv doctor                  # on the node: host, node and tunnel, in three groups and one verdict
 termit-uv status                  # identity, certificate, peers, last sync, WARP
-termit-mn status                  # on the server: prober, queue, certificate, node table
+termit-mn status                  # server, database, prober, queue, certificate, node table
 ```
 
 `termit-uv doctor` prints a hint next to every failing check and closes with one verdict line, and
@@ -74,6 +74,7 @@ how you tell "the box is broken" from "the path to it is broken". For anything e
 | `termit-mn status` shows a growing `queue: N due` | the scheduler is not completing passes | `journalctl -u termit-mn`; a stuck probe shows up here before any node changes state |
 | node `blocked` right after an upgrade | the certificate was replaced and the server still pinned the old one | the next sync reports the new leaf; `termit-uv unblock` if it stayed blocked |
 | peer list is stale | the daily sync has not run yet (it is once a day, by design) | `termit-uv sync` |
+| `termit-uv sync` answers `read-only` | the node's home is another server, and this one is a replica | nothing to fix: the replica serves the last state it holds and queues the report for the home. Rescue the node only if the home is gone for good, `home adopt` (RUNBOOK §3) |
 | `termit-uv sync --check` exits 4 | the core's client set differs from the server's | `termit-uv sync` |
 | `termit-uv status` shows an old `last sync` | the agent is not running | `systemctl status termit-uv-agent`, `journalctl -u termit-uv-agent` |
 | node lost after a reboot | units not enabled | `termit-uv init` re-enables and starts them |
@@ -103,7 +104,7 @@ how you tell "the box is broken" from "the path to it is broken". For anything e
 | subscription returns `404` | the token was rotated or mistyped | `termit-uv status` shows the current URL; `termit-mn sub rotate` issues a new one |
 | client shows old peers | it has not refreshed | force a refresh in the client; the URL carries an `ETag`, so a cached client costs one `304` |
 | client connects but no traffic | the peer's credential was rotated (a reinstall or a move reissues it), or the node is `blocked` | `termit-mn uv show <node>`; a blocked node is out of every peer set |
-| client error `unknown version: 72`, and every connection fails | its core has no XHTTP and fell back to plain VLESS; the node answered `HTTP/1.1 400`, whose `H` (72) it read as a VLESS version | use a client on Xray (Happ, v2rayNG, v2rayN, NekoRay) or `podkop-engine`; stock sing-box, Hiddify and Streisand cannot speak this transport |
+| client error `unknown version: 72`, and every connection fails | its core has no XHTTP and fell back to plain VLESS; the node answered `HTTP/1.1 400`, whose `H` (72) it read as a VLESS version | use the link marked `(WS)` in the same list, or a client on Xray (Happ, v2rayNG, v2rayN, NekoRay) or `podkop-engine`; a core that speaks neither rendering cannot use the node |
 | voice in Discord fails with «Не установлен маршрут» ("No Route") while its text and the browser work | the client is in system-proxy mode: voice is UDP, and a system proxy reaches only apps that honour it — Throne's own docs name Discord as one that does not | switch the client to TUN mode (Throne: *Tun mode*, needs administrator rights); the TLS profile carries UDP through it, so the `hy2` link is not required |
 | the client's own "URL test" fails but browsing works | the test URL is `cp.cloudflare.com`, which resets plain-HTTP `HEAD` requests | point the test at `https://www.gstatic.com/generate_204` |
 | connections succeed only part of the time, on every port, with a clean node | packets are dropped between the client's network and the node's provider | the node's `ss -tan state syn-recv` and `nstat` counters tell which direction; `RUNBOOK.md` §7 has the recipe |

@@ -75,6 +75,11 @@ agent: the server has no API at https://mn.example.com/enroll: does the MN URL i
 | `POST` | `{prefix}/agent/sync` | a node, daily | Fetch the complete desired peer set |
 | `POST` | `{prefix}/agent/unblock` | a blocked node | Ask to be let back in (`PROTOCOL.md` §3.5) |
 | `POST` | `{prefix}/agent/relocate` | a moved node | Announce a new host (`PROTOCOL.md` §3.6) |
+| `GET` | `{prefix}/peer/snapshot` | another MN in the mesh | The whole registry, for a peer with no cursor (§3.5) |
+| `GET` | `{prefix}/peer/events` | another MN in the mesh | The journal after a cursor (§3.5) |
+| `POST` | `{prefix}/peer/report` | another MN in the mesh | A node's self-report taken while its home was away (§3.6) |
+| `GET` | `{prefix}/peer/state` | another MN in the mesh | Its identity and how far it applied each log (§3.7) |
+| `POST` | `{prefix}/peer/handoff` | another MN in the mesh | Take a node over, with a new agent key (§3.7) |
 | `GET` | `{prefix}/healthz` | monitoring | Liveness and version |
 | `GET` | `/sub/{token}` | a client | Peer list, base64 VLESS URIs |
 | `GET` | `/sub/{token}/json` | a client | Peer list, sing-box JSON |
@@ -160,6 +165,7 @@ A `503` means *try again*: DNS was unreachable or the prober was down. The clien
 | Caller | Proof | Where |
 |---|---|---|
 | A node, after enrollment | agent key: 32 random bytes, base64url | `Authorization: Bearer <agent key>` |
+| Another MN in the mesh | mesh credential: `HMAC-SHA256(master_key, "termit/mn/mesh/pull/v1")` | `Authorization: Bearer <credential>` |
 | A client fetching a subscription | subscription token | in the path |
 | An operator | admin token, over the unix socket only | §6 |
 | An enrollment | invite code | in the request body |
@@ -167,6 +173,11 @@ A `503` means *try again*: DNS was unreachable or the prober was down. The clien
 Agent keys and subscription tokens are stored as SHA-256 digests; the plaintext exists in the node's
 config, in the operator's records, and in one response at issuance. Nothing is ever authenticated by
 the node id or the domain: both are public, and the id appears in every subscription.
+
+The mesh credential is not stored anywhere. It is derived from the master key, so a server that holds the
+key can read a peer's journal and a server that does not cannot — the same boundary the shared-key model
+draws for credentials (`DESCRIPTION.md` §6.2). It cannot do anything else: the two `peer/…` endpoints are
+read-only.
 
 ### 2.5 Rate limits and size limits
 
@@ -264,12 +275,30 @@ Request:
 }
 ```
 
+`egress` is what the node's configuration asks the proxy traffic to leave through, `warp` or `direct`;
+it is an intention, and the probe's measurement of the same thing is what `uv show` prints beside it.
+
 `transports` is what the node serves, and it is what decides which links its participants get. `kind`
 names a client-facing transport (`vless` for the TLS profile, `hysteria2` for the QUIC one) and `version`
 says which shape of that kind's parameters the node speaks. A node that predates the field sends nothing,
 which every server reads as the TLS profile alone. A kind or a version this server does not know is
 **dropped, not refused**: a newer node must still be usable, and a link this server cannot write correctly
-is worse than no link. The record is the node's latest answer, so a node that stops serving a kind loses
+is worse than no link.
+
+A kind whose parameters vary says so in `options`, inside its own entry: today the only one is
+`renderings`, the ways the TLS profile is served.
+
+```json
+{"agent_version": "termit-uv v0.8.0", "egress": "warp",
+ "transports": [{"kind": "vless", "version": 1, "options": {"renderings": ["xhttp", "websocket"]}}]}
+```
+
+`xhttp` is the default and is what a node that sends no `options` serves; `websocket` is the second
+rendering, served only when the node's `profile.websocket` is on, and it is what makes the subscription
+carry a `type=ws` link for that node. An unknown rendering is dropped like an unknown kind, and the field
+is additive on purpose: `version` did not change, because an absent `options` already means exactly what
+every node meant before it existed. The record is the node's latest answer, so a node that stops serving a
+kind loses
 that link at its next sync.
 
 `check` is the node's own last self-check, folded into the server's history for that node. It is
@@ -291,7 +320,8 @@ Response `200 OK`:
              "mesh_poll_seconds": 900},
   "next_sync_after": "2026-11-11T18:16:11Z",
   "mesh_generation": "9f3c1a2b4d5e7788",
-  "server_version": "v0.6.0"
+  "server_version": "v0.6.0",
+  "min_agent_version": "v0.7.0"
 }
 ```
 
@@ -306,6 +336,10 @@ Two invariants matter more than the fields:
 `next_sync_after` is a hint, not an instruction: a node that syncs early is welcome, a node that syncs
 late is not a crisis. `state` is the *peer's* state; `degraded` is set when a peer is still usable but
 currently failing its checks.
+
+`min_agent_version` is declared, never enforced: the operator names the oldest node build the mesh supports
+(`min_agent_version` in `config.yaml`, a plain release), a node below it prints one line in `termit-uv
+status` and a warning in `doctor`, and it keeps serving. The field is absent when no floor is configured.
 
 `mesh_generation` is a digest of who is in the mesh and in what shape — it changes when a node joins,
 leaves, is blocked or moves, and not when a node merely syncs. The node stores it and compares it with
@@ -367,6 +401,136 @@ the move; `dns_mismatch` and `check_failed` from the verification the request mu
 
 The verify step is the point: a request is not believed because it carries a key. The box must resolve
 from the address that sent it, serve the decoy, and answer as a proxy.
+
+### 3.5 `GET {prefix}/peer/snapshot` and `GET {prefix}/peer/events`
+
+Replication between two management servers in one mesh (`IMPLEMENTATION_PLAN.md` §5.2.1). A peer reads
+these and writes nothing here; both need the mesh credential (§2.4) and answer `401 unauthorized`
+without it.
+
+`peer/snapshot` returns the registry as this server homes it, with the journal position the snapshot was
+taken at:
+
+```json
+{"mn_id": "mn_7f3a…", "seq": 412, "schema_version": 7,
+ "nodes": [{"id": "uv_…", "domain": "…", "home_mn": "mn_7f3a…", "…": "…"}],
+ "transports": {"uv_…": ["xhttp"]}}
+```
+
+`peer/events?after=<seq>&limit=<n>` returns the journal after a cursor, oldest first, plus where the log
+ended when the page was read:
+
+```json
+{"mn_id": "mn_7f3a…", "last_seq": 412,
+ "events": [{"mn_id": "mn_7f3a…", "seq": 411, "at": "2026-11-27T21:04:11Z",
+             "kind": "node", "payload": {"…": "…"}}]}
+```
+
+`limit` defaults to and is capped at 1000. `after` is a sequence number; a non-numeric or negative value
+is `400` with an empty `code`, a page shape the peer protocol alone reads. `kind` is a closed set
+(`node`, `node_removed`, `epoch`): a build that meets a kind it does not know refuses the batch instead of
+skipping it, so an older server cannot pass a newer peer's change through half-applied. An `epoch` entry
+carries `{"epoch": 2}` and moves every row on the receiving server to that number in one statement — it is
+only ever written by a server that had every configured peer answer, and a replay of it changes nothing. A `schema_version`
+that differs from the peer's is refused the same way — replication stops, serving does not.
+
+The puller asks from its cursor, so a page starting past `cursor+1` means the peer pruned the journal; that
+is the one case where a snapshot is taken mid-flight. Neither endpoint is authenticated by the source
+address and neither writes: the mesh's only write is the report in §3.6.
+
+### 3.6 `POST {prefix}/peer/report`
+
+The one writing peer endpoint, and the reason a node may sync to a replica at all
+(`IMPLEMENTATION_PLAN.md` §5.2.1 decision 3). The replica answers such a node with `read_only` and keeps the
+report; its puller then hands the report to the home:
+
+```json
+{"uv": "uv_9f3c1a2b4d5e", "at": "2026-11-27T21:04:11Z", "from": "mn_2b8e…",
+ "ip": "203.0.113.7", "cert_sha256": "…",
+ "sync": {"agent_version": "0.7.1", "transports": [{"kind": "hysteria2", "version": 1}],
+          "egress": "warp", "check": {"ok": true, "latency_ms": 12}}}
+```
+
+`200 OK` with `{"applied": true}` when the home applied it as a sync, `{"applied": false}` when the row has
+seen the node more recently than `at` — a queued report from an outage must not rewind what the home later
+learned directly. `409 conflict` when the receiver does not know the node, or does not home it: the fence is
+`home_mn`, so a replica cannot hand a report to a server that would not own the row. Nothing in the body is
+believed beyond what the node itself said at its sync: the agent key was verified by the replica, the rows
+written are the same ones `POST {prefix}/agent/sync` writes, and the state machine still moves nothing.
+
+### 3.7 `GET {prefix}/peer/state` and `POST {prefix}/peer/handoff`
+
+The two calls behind `termit-mn home handoff` (decisions 5–7 of `IMPLEMENTATION_PLAN.md` §5.2.1). Moving a
+node is a decision only its home makes; the target is asked, not told.
+
+`peer/state` answers with the identity the caller compares itself against, the epoch it is at, and how far
+the receiver has applied every log it follows:
+
+```json
+{"mn_id": "mn_2b8e…", "epoch": 2, "applied": {"mn_7f3a…": 412}}
+```
+
+The epoch is what `epoch rotate` gates on: every configured peer has to answer, and none may be ahead. The
+caller then checks `last_seq - applied[me] ≤ mesh.lag_max`. A target further behind may still take the node
+with a forced handoff, at the cost the operator accepted: a node enrolled after that cursor was never taught
+to it, so that node has to enroll again.
+
+`peer/handoff` takes the node over:
+
+```json
+{"uv": "uv_9f3c1a2b4d5e", "from": "mn_7f3a…"}
+```
+
+```json
+{"term": 3, "agent_key": "<32 bytes, base64url>"}
+```
+
+`200 OK` means the receiver now homes the row: `home_mn` is its own id, `home_term` is the previous term plus
+one, and `agent_key` is the node's new key — returned once, and the only way the node learns it. The receiver
+refuses with `409 conflict` when it does not know the node (it has never pulled the home's journal) or when
+`from` is not the row's current home. On `200` the caller writes its own row as *given away*: the same home
+and term, the same new key, and no journal entry — the change is announced by the receiver's log, which the
+caller pulls like any other.
+
+The node is not told: it cannot sync until somebody installs the new key and, because a node has one
+`mn.url`, points it at the new home (decision 9). Pair credentials are derived from the master key and the two
+ids, so they survive the move unchanged.
+
+A home that is gone for good is a different call — `termit-mn home adopt --from <peer>` on the replica — and
+it makes **no request at all**: the replica already holds the rows and the agent keys, sealed with the master
+key it shares. What it does ask the peer is whether it still answers, and a peer that does is refused: an
+alive home means a handoff, not an adoption. The adoption is announced in the replica's own journal
+(`home_term` + 1, the same key), so a home that returns later pulls it and stops writing the row.
+
+### 3.8 `POST {prefix}/peer/probe`
+
+The second vantage (`IMPLEMENTATION_PLAN.md` §5.2.4): a home server that cannot reach one of its nodes asks a
+peer on another network what the peer sees. The peer answers with an observation — never a state, and it
+neither reads nor writes the registry.
+
+```json
+{"target": {"address": "node1.example.com", "port": 443, "server_name": "node1.example.com",
+            "path": "/2ed18341babc42659bbd61de3bfce069/", "mode": "packet-up",
+            "uuid": "…", "pinned_cert_sha256": "…", "transport": "vless"}}
+```
+
+```json
+{"ok": true, "latency_ms": 118, "at": "2026-11-28T18:44:02Z", "vantage": "mn2.example.com"}
+```
+
+`class` and `error` carry the reason when `ok` is false, in the prober's own vocabulary
+(`tunnel_rejected`, `cert_changed`, …). The caller must treat `at` as part of the answer: an observation from
+a cycle that has already passed is not a verdict, and its own default is five minutes.
+
+`503` means the answering server has no prober or could not run the check — the asking side reads that as no
+verdict, exactly as it reads its own broken worker, and no node moves. `401` is a missing or wrong mesh
+credential: the call uses the same one replication does, so a peer that may pull a journal may also be asked
+what it sees. `400` is a body that is not the request above.
+
+What the target carries is the ability to connect to a node the peer does not own: the probe credential, the
+secret path and the certificate pin. Under a shared master key (§3.5) a peer derives pair credentials anyway,
+so this is not new power; without replication it is, which is why the delegation is listed per domain in
+`prober.vantage.domains` and never inferred.
 
 ---
 
@@ -540,6 +704,7 @@ target.
 | `uv.block` / `uv.unblock` | `{"id": ...}` | the node after the transition |
 | `uv.rm` | `{"id": ...}` | the node, removed (its records stay for history) |
 | `uv.forget` | `{"id": ...}` | confirmation; the record and its history are deleted |
+| `uv.forget` | `{"id": ..., "force": true}` | confirmation with the home; this server's copy of a row another server homes is dropped, nothing is journaled |
 | `uv.reissue` | `{"id": ...}` | a new agent key, shown once; the subscription token is separate |
 | `uv.agentkey` | `{"id": ...}` | the stored agent key, decrypted with the master key |
 | `sub.rotate` | `{"id": ...}` | a new subscription token, shown once |

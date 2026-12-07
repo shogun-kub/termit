@@ -22,12 +22,13 @@ behind a tag one that has already passed CI and the lab, and the checklist that 
 ## 2. Pre-release
 
 Started by hand: `workflow_dispatch` of `.github/workflows/release.yaml` on a `release/<version>` branch
-with `publish_prerelease` set. It builds both binaries, `uv.sh`, `mn.sh`, the units and `SHA256SUMS`, and
-may publish them as a pre-release named **`v<version>p<n>`** — `v0.3.2p1` is the first build of `0.3.2`
-from its release branch, `v0.3.2p2` the second, and `n` never resets for a version: the existing tags are
-the counter. Nothing is published from `dev` or `main`. The artifacts carry the pre-release version
-itself, so `uv.sh --version v0.3.2p1` installs exactly that build, and the changelog section of `0.3.2`
-supplies its notes.
+with `publish_prerelease` set. It builds both binaries, packs them into one archive per architecture with
+the units, the scripts and a `SHA256SUMS` inside, publishes the scripts beside the archives and one
+`SHA256SUMS` that covers them — and may publish the lot as a pre-release named **`v<version>p<n>`** —
+`v0.3.2p1` is the first build of `0.3.2` from its release branch, `v0.3.2p2` the second, and `n` never
+resets for a version: the existing tags are the counter. Nothing is published from `dev` or `main`. The
+artifacts carry the pre-release version itself, so `uv.sh --version v0.3.2p1` installs exactly that build,
+and the changelog section of `0.3.2` supplies its notes.
 
 ## 3. Final release
 

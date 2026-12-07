@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/shogun-kub/termit/internal/mn/admin"
+	"github.com/shogun-kub/termit/internal/mn/config"
 )
 
 func TestSummarizeStates(t *testing.T) {
@@ -102,6 +103,24 @@ func TestDescribeProber(t *testing.T) {
 	}
 	if !strings.Contains(describeProber(false, ""), "no probe worker") {
 		t.Error("an unavailable prober without a reason does not say so")
+	}
+}
+
+func TestDescribeVantage(t *testing.T) {
+	t.Parallel()
+	// The line that matters: a server with no second observer has to say so, with the consequence. An
+	// operator reading "unavailable" otherwise takes it for a verdict about the node.
+	none := describeVantage(nil)
+	if !strings.Contains(none, "none") || !strings.Contains(none, "stays unreachable") {
+		t.Errorf("no vantage = %q, want none and what it costs", none)
+	}
+	if got := describeVantage(&config.Vantage{}); got != none {
+		t.Errorf("an empty vantage = %q, want the same as none", got)
+	}
+	// One peer, two nodes: the line names both, so the operator knows which nodes are covered.
+	got := describeVantage(&config.Vantage{Peer: "mn2", Domains: []string{"a.example.com", "b.example.com"}})
+	if got != "mn2 for a.example.com, b.example.com" {
+		t.Errorf("a vantage = %q", got)
 	}
 }
 

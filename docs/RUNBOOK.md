@@ -11,7 +11,7 @@ matches what you see.
 | Symptom | Likely cause | What to do |
 |---|---|---|
 | `termit-uv init` stops at `preflight` with `ports` failed | something already listens on 80/443 | `ss -H -ltnp`, stop it, re-run `termit-uv init` |
-| `dns` failed at preflight | the record does not point at this box yet | point the A/AAAA record at this server: the certificate is refused until it does. A verified proxy or NAT in front declares itself with `acme.allow_remote_ip: true` |
+| `dns` warned at preflight | the record does not point at this box yet | point the A/AAAA record at this server: the certificate is refused until it does. A verified proxy or NAT in front declares itself with `acme.allow_remote_ip: true` |
 | `termit-uv enroll` → `dns_mismatch` | the domain resolves elsewhere, or the request came through a proxy | fix DNS; the check compares against the TCP peer |
 | `termit-uv enroll` → `rate_limited` | ten failed attempts in fifteen minutes from one address | wait, then retry; the window is per address |
 | `termit-uv enroll` → `domain_taken` | a record with that domain exists | `termit-mn uv show <domain>`; remove or relocate it first |
@@ -22,7 +22,7 @@ matches what you see.
 | node `blocked` right after an upgrade | the certificate was replaced and the server still pinned the old leaf | the next sync reports the new leaf; `termit-uv sync` then `termit-uv unblock` if it stayed blocked |
 | `termit-uv doctor` → `services` failed | a unit is down | `systemctl status <unit>`; `termit-uv init` starts them again |
 | `termit-uv doctor` → `certificate` warn/fail | renewal is late or broken | `termit-uv renew-cert`; the journal of `termit-uv-renew.service` says why |
-| `termit-uv status` shows `warp: … direct` | WARP is down and fail-open is doing its job | `termit-uv warp status` names the reason; traffic still works |
+| `termit-uv status` shows `warp: … direct` | WARP is down and fail-open is doing its job | `termit-uv warp status` names the reason; traffic still works. On `usque`, `systemctl restart termit-usque` is the last resort: the sidecar rebuilds a lost tunnel by itself, so a restart is for one that stays down |
 | `termit-uv warp status` shows `not-installed` | there is no WARP identity: `--no-warp` was used, or the state was removed | `termit-uv init` (or `termit-uv warp mode all`) registers and puts it in the tunnel; the command exits 0 in this state |
 | `termit-uv warp mode` → `start-limit-hit` | too many restarts in five minutes | `systemctl reset-failed termit-xray termit-uv-agent` |
 | `termit-uv sync --check` exits 4 | the core's client set differs from the server's | `termit-uv sync` |
@@ -53,6 +53,19 @@ themselves are in [`OPERATIONS.md`](OPERATIONS.md) §9.1.
 
 Restore from backup (§10 below). With no backup the mesh cannot be rebuilt without re-enrolling every node:
 pair credentials derive from the master key, and the master key cannot be recovered from a node.
+
+**If a replica exists, the nodes keep working while you read this.** A second `termit-mn` with the same
+master key and `mesh.peers` set answers each node with the last state it holds, marked `read_only`, and
+queues the report for the home. Two ways back, in this order:
+
+1. **The machine comes back.** Nothing to rescue: the replica has already handed the queued reports to it,
+   and the nodes never changed their `mn.url`. Check `mesh:` in `termit-mn status` on both.
+2. **The machine is gone for good.** Point the name at the replica, then `termit-mn home adopt --from
+   <peer>` on it: the replica takes the rows and keeps the agent keys, so no node is visited. Nodes
+   enrolled after the replica's last pull are unknown there and enroll again. A node that was moved to a
+   third server is `home handoff --uv <node> --to <peer>` once that server answers.
+
+The full runbook — the key, the name, the node recovery — is `OPERATIONS.md` §3.4.
 
 ## 4. The admin token leaked
 
@@ -183,9 +196,11 @@ termit-mn status
 ```
 
 `--apply` keeps the running binary as `/usr/bin/termit-mn.prev` and puts it back if
-`systemctl restart termit-mn` fails, so a failed update leaves the previous binary in place; the database
-migrates on start, forward only, and the previous binary will not read a newer schema. **Take a backup
-before an upgrade** (§3.5.1) — that is the only way back if the new build is wrong rather than broken.
+`systemctl restart termit-mn` fails, so a failed update leaves the previous binary in place; the
+database migrates on start, forward only, and the previous binary will not read a newer schema.
+`termit-mn update --apply` and `mn.sh` take a backup of the registry themselves, print its path and
+refuse to go on if it fails; replacing the binary by hand means taking one first (§3.5.1) — that is
+the only way back if the new build is wrong rather than broken.
 Re-running `mn.sh` is still the way to move the probe worker or the unit, which `termit-mn update` does
 not touch.
 
@@ -198,15 +213,16 @@ termit-uv doctor
 ```
 
 `termit-uv upgrade` installs the version the management server reported at the last sync — never
-`latest` — verifies it, writes it beside the running binary and lets **it** run `init`, because the new
-release is the one that knows what it needs. A converge that fails restores the previous binary by
-itself. If it says the server has not reported its version, run `termit-uv sync` first (or name the
-release: `--to v0.7.0`). The bootstrap script is the other short path — it installs the newest release,
-or the one `--version` names, and runs the same `init`:
+`latest` — verifies it, writes it beside the running binary and lets **it** run `init`, because the
+new release is the one that knows what it needs. A converge that fails restores the previous binary
+by itself. If it says the server has not reported its version, run `termit-uv sync` first (or name
+the release: `--to vX.Y.Z`). The bootstrap script is the other short path — it installs the newest
+release, or the one `--version` names, and runs the same `init` (`vX.Y.Z` is a release tag —
+`v0.7.0`, for example):
 
 ```bash
 sh uv.sh --no-enroll                     # the newest release
-sh uv.sh --version v0.4.1 --no-enroll    # or exactly this one
+sh uv.sh --version vX.Y.Z --no-enroll    # or exactly this one
 ```
 
 By hand it is the same two steps:

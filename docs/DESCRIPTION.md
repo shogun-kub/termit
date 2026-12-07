@@ -280,9 +280,15 @@ turns into failed handshakes; `hMaxReusableSecs` bounds how long one connection 
 sing-box profile: sing-box validates strictly and would reject a field it does not know.
 
 XHTTP is a transport, not a protocol every client implements: stock sing-box has no XHTTP, and its
-`/json` subscription form therefore only serves builds that patched it in. See
-[`OPERATIONS.md`](OPERATIONS.md) §8.1 for the client matrix and for the `unknown version: 72` failure
-that a wrong client produces.
+`/json` subscription form therefore only serves builds that patched it in.
+
+Since 0.8.0 the node also serves the same profile over WebSocket — a rendering of the same kind, not a
+second kind: one more inbound on loopback, one more `location` in the same vhost, the same certificate
+and client credential, and a path derived from the node's XHTTP path rather than stored. It is what a
+stock sing-box client pastes, and the subscription carries it as a second link marked `(WS)` for any
+node that reported the rendering. See [`IMPLEMENTATION_PLAN.md`](IMPLEMENTATION_PLAN.md) §5.2.6 for the
+decision and [`OPERATIONS.md`](OPERATIONS.md) §8.1 for the client matrix and for the
+`unknown version: 72` failure that a wrong client produces.
 
 ### 6.5 Trust boundaries
 
@@ -454,12 +460,19 @@ Invite codes: random 32-byte codes, stored hashed, with `max_uses`, `expires_at`
 ## 8. MN ↔ UV protocol
 
 HTTP/1.1 + JSON over TLS 1.3, `Authorization: Bearer <agent_key>` for agent endpoints.
-`api_version` is part of every response, so a build can name the protocol it was answered in; v1 has no
-compatibility gate — no `min_agent_version`, and no side refuses an answer whose version it does not
-recognise (`IMPLEMENTATION_PLAN.md` §5.1.3). What keeps mixed builds usable is the field discipline: a new
-*request* field is the breaking kind and arrives only with an `api_version` change, while an unknown value
-inside a known field is dropped, not refused. Errors are RFC 9457-style problem objects with a stable
-`code` (`invite_invalid`, `pending_approval`, `check_failed`, `dns_mismatch`, `rate_limited`, …).
+`api_version` is part of every response, so a build can name the protocol it was answered in; no side
+refuses an answer whose version it does not recognise. What keeps mixed builds usable is the field
+discipline: a new *request* field is the breaking kind and arrives only with an `api_version` change, while
+an unknown value inside a known field is dropped, not refused. Errors are RFC 9457-style problem objects
+with a stable `code` (`invite_invalid`, `pending_approval`, `check_failed`, `dns_mismatch`,
+`rate_limited`, …).
+
+The compatibility floor is declared, never enforced. The operator may name the oldest node build the mesh
+supports — `min_agent_version` in the server's configuration, a plain release such as `v0.7.0` — and every
+sync answer then carries it. A node below the floor says so in `termit-uv status` and in the `doctor`
+report, and keeps serving: a refusal keyed on the server's word can strand a box that works, and the node
+is the side that can tell an old build from a broken one. The value is read at startup, like
+`enrollment.mode`, so a change needs a restart.
 
 | Method | Path | Auth | Purpose |
 |---|---|---|---|
@@ -506,7 +519,8 @@ Sync response shape (abridged; the whole set is in `internal/proto/sync.go`):
              "min_sync_delay_seconds": 300, "mesh_poll_seconds": 900},
   "next_sync_after": "2026-11-10T07:31:00Z",
   "mesh_generation": "9f3c1a2b4d5e7788",
-  "server_version": "v0.6.0"
+  "server_version": "v0.6.0",
+  "min_agent_version": "v0.7.0"
 }
 ```
 
@@ -590,7 +604,9 @@ inside the core, carrying TCP and UDP, and it needs no device: the install step 
 Cloudflare's API over HTTPS and writes the identity to the state directory. `proxy` is `warp-cli` in
 **proxy mode** — a SOCKS5 listener on loopback carrying TCP only — installed from Cloudflare's signed apt
 repository, and it does need `/dev/net/tun`. `usque` is the MASQUE sidecar: a pinned release with a checked
-digest, its own unit, user and state directory, and no routing of its own. The core does not dial it
+digest, its own unit, user and state directory, and no routing of its own. The unit carries
+`--always-reconnect`, so a tunnel lost while nothing was flowing is rebuilt at once instead of every
+request being answered from a session the sidecar still believes is open. The core does not dial it
 directly: `termit-usque-relay.service` listens on `127.0.0.1:40001` and the sidecar on `40002`, because
 usque keys a UDP association on the control connection's own address and the core's SOCKS client does not
 reuse it. Through that pair both protocols reach WARP; it is the answer for a box whose WARP client cannot
@@ -715,26 +731,28 @@ Two consequences of the target class:
 ### 13.2 UV install
 
 ```bash
-# the newest published release; --version v0.4.1 pins one
+# the newest published release; --version vX.Y.Z (a tag, e.g. v0.7.0) pins one
 wget -q https://github.com/shogun-kub/termit/releases/latest/download/uv.sh
 sudo sh uv.sh --mn https://mn.example.com/6rfjdqfn5nno --domain node.example.com --invite ABCD-EFGH
 ```
 
-The bootstrap resolves a release (the newest published one, or the one `--version` names), verifies its
-checksum, installs `termit-uv`, pinned `xray-core`, and the `cloudflare-warp` package only for the `proxy`
-transport, then runs `termit-uv init`.
-Non-interactive by design; `termit-uv doctor` for diagnosis, `termit-uv uninstall [--purge]` for removal. A host
-that cannot run WARP is not a failed install: `termit-uv init` records the refusal, keeps the mode the owner
-asked for, and leaves traffic on the direct path.
+The bootstrap resolves a release (the newest published one, or the one `--version` names), downloads the
+one archive that matches the architecture, checks it against the release's `SHA256SUMS`, unpacks it, and
+installs `termit-uv`, pinned `xray-core`, and the `cloudflare-warp` package only for the `proxy`
+transport, then runs `termit-uv init`. Run from an unpacked archive it installs from the tree it sits in
+and downloads nothing. Non-interactive by design; `termit-uv doctor` for diagnosis, `termit-uv uninstall
+[--purge]` for removal. A host that cannot run WARP is not a failed install: `termit-uv init` records the
+refusal, keeps the mode the owner asked for, and leaves traffic on the direct path.
 
 An installed node moves to another release with `termit-uv upgrade`. Without `--to` it installs the
 version the management server reported at the last sync — `server_version`, which `termit-uv status`
 prints as `server:` — so a node follows its server and never picks up `latest` or a `vX.Y.ZpN` build.
-The binary is checked against the release's `SHA256SUMS`, written beside the running one, and swapped in
-with the previous file kept as `termit-uv.prev`; the new binary then runs `init` against the same
-configuration, because it is the one that knows what its own release needs. A converge that fails puts
-the previous binary back. `--check` says what a run would do and downloads nothing, `--release-base`
-points at a mirror, and the menu's Node group says so plainly when there is nothing to install.
+The release archive is checked against the release's `SHA256SUMS` and the binary is taken out of it,
+written beside the running one, and swapped in with the previous file kept as `termit-uv.prev`; the new
+binary then runs `init` against the same configuration, because it is the one that knows what its own
+release needs. A converge that fails puts the previous binary back. `--check` says what a run would do
+and downloads nothing, `--release-base` points at a mirror, and the menu's Node group says so plainly when
+there is nothing to install.
 
 The Xray release is pinned in the binary with a per-architecture SHA-256 taken from the release's
 `.dgst` file. The archive is verified before anything is extracted, cached by digest, and a mismatch
@@ -887,7 +905,7 @@ uv(id, label, domain, self_uuid, probe_uuid, profile_json, state, state_reason,
    created_at, approved_at, last_seen_at, last_request_ip, agent_version,
    agent_key_hash, agent_key_sealed, sub_token_hash, sub_token_sealed,
    failed_cycles, credential_epoch, invite_id, notes,
-   next_check_at, last_check_at, cert_sha256)
+   next_check_at, last_check_at, cert_sha256, home_mn, home_term)
 uv_transport(uv_id, kind)                 -- what a node reported it serves: vless, hysteria2
 uv_event(id, uv_id, at, from_state, to_state, reason, actor)
 check(id, uv_id, at, kind, ok, latency_ms, error_class, detail_json)
@@ -895,12 +913,33 @@ invite(id, code_hash, created_at, created_by, expires_at, max_uses, used_count, 
 admin(id, name, token_hash, created_at, last_used_at)
 settings(key, value)
 audit(id, at, actor, action, target, detail_json)
+replication_event(mn_id, seq, at, kind, payload)   -- the mesh journal, one log per server
+replication_cursor(mn_id, seq)                     -- how far one server applied another's log
+mesh_report(uv_id, at, payload)                    -- a node's report taken while its home was away
 ```
+
+`home_mn` is the server that owns the row; empty means "this one", which is every node of a single-server
+mesh. Every write that changes a replicated field appends one journal entry in the same transaction, and a
+row homed by another server is never announced here — its log is what a third server pulls. A write to a
+row another server homes is refused, and the scheduler does not pick such a row: a replica copies its peers'
+nodes and probes only its own.
+
+`home_term` counts home roles: a handoff increments it, so a write that still claims an older term loses the
+merge — a server coming back from a partition cannot undo a handoff it missed. Two servers that both took the
+same row while the mesh was apart end at the same term with different homes, and the row says nothing about
+which is right: the merge refuses that write, so the pull keeps failing until an operator removes one of the
+two records. A term cannot settle a tie, and guessing one would be a split brain with a clean log.
+
+A node may sync to a replica while its home is down. The replica answers with the last desired state it
+holds plus `read_only`, and keeps the report in `mesh_report`; its puller posts that report to the home,
+which applies it as if the node had synced there. The transport is direct, HTTPS between the servers, and
+described in `MN-API.md` §3.5–§3.6.
 
 Indexes: `uv(domain)` (unique), `uv(state)`, `uv(last_seen_at)`, `uv(next_check_at)`,
 `uv_event(uv_id, at desc)`, `check(uv_id, at desc)`, `check(at)` for pruning, `invite(code_hash)`
-(unique), `admin(token_hash)` (unique), `audit(at)`. Retention: checks 90 days,
-audit 1 year, `uv_event` forever (small).
+(unique), `admin(token_hash)` (unique), `audit(at)`. The journal is keyed by `(mn_id, seq)`, which is also
+its read order. Retention: checks 90 days, audit 1 year, `uv_event` forever (small); the journal is pruned
+by a follow-up, once a peer's cursor proves it no longer needs the tail.
 
 ## 15. Security summary
 

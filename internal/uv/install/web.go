@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/shogun-kub/termit/internal/proto"
 	"github.com/shogun-kub/termit/internal/uv/state"
 	"github.com/shogun-kub/termit/internal/uv/web"
 	"github.com/shogun-kub/termit/internal/uv/xray"
@@ -45,6 +46,10 @@ func (s *webStep) spec(ctx context.Context) (web.SiteSpec, error) {
 	}
 	spec.SecretPath = "/" + s.e.st.Identity.XHTTPPath + "/"
 	spec.XrayAddr = xrayAddress()
+	if s.e.cfg.Profile.WebSockets() {
+		spec.WebSocketPath = proto.WebSocketPath(spec.SecretPath)
+		spec.WebSocketAddr = xray.WebSocketAddress()
+	}
 	spec.QUIC = s.e.cfg.Hysteria != nil
 	spec.HTTP2Directive = s.nginxHTTP2Directive(ctx)
 

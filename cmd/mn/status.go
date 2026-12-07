@@ -76,10 +76,28 @@ func runStatus(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stdout, "database: %s (%s, schema %d)\n",
 			server.Database.Path, humanBytes(server.Database.Bytes), server.SchemaVersion)
 		fmt.Fprintf(stdout, "prober:   %s\n", describeProber(server.Prober.Up, server.Prober.Detail))
+		if server.MasterKeySource != "" {
+			fmt.Fprintf(stdout, "key:      %s\n", describeKeySource(server.MasterKeySource))
+		} else {
+			fmt.Fprintf(stdout, "key:      not held by this process\n")
+		}
 		fmt.Fprintf(stdout, "queue:    %s\n", describeQueue(server))
 		if server.Certificate != nil {
 			fmt.Fprintf(stdout, "cert:     %s (in %d days)\n",
 				server.Certificate.NotAfter.UTC().Format(time.RFC3339), server.Certificate.DaysUntil)
+		}
+	}
+	// The second observer is configuration, not runtime: the line belongs outside the server block so a
+	// server that is not answering still says whether anything outside watches its nodes.
+	fmt.Fprintf(stdout, "vantage:  %s\n", describeVantage(cfg.Prober.Vantage))
+	// Replication is only worth a line when this server has peers; best effort like the server block, so a
+	// single-server status never depends on an operation it has no use for.
+	var meshState admin.MeshState
+	if len(cfg.Mesh.Peers) > 0 && client.Call(callCtx, "mesh.state", nil, &meshState) == nil {
+		fmt.Fprintf(stdout, "mesh:     %s (master key: %s, epoch %d)\n", meshState.MNID,
+			yesNo(meshState.HasMasterKey), meshState.Epoch)
+		for _, peer := range meshState.Peers {
+			fmt.Fprintf(stdout, "  peer %-8s %s\n", peer.Name, describePeer(peer))
 		}
 	}
 	fmt.Fprintf(stdout, "nodes:    %d (%s)\n", len(nodes), summarizeStates(nodes))
@@ -98,6 +116,48 @@ func runStatus(args []string, stdout, stderr io.Writer) int {
 		return exitFailure
 	}
 	return exitOK
+}
+
+// describeKeySource says where the master key lives, because "this server could take over" and "this server
+// reads the key from a file" are different answers when the file is the replica's own copy.
+func describeKeySource(source string) string {
+	switch source {
+	case "environment":
+		return "from " + masterKeyEnv + " (never written to disk)"
+	case "file":
+		return "from the key file"
+	}
+	return source
+}
+
+// describePeer is one replication line: an unreached peer says so, a lagging one names the gap, and an
+// up-to-date one names the entry it reached.
+func describePeer(peer admin.PeerState) string {
+	switch {
+	case !peer.Known:
+		return peer.URL + " — not reached yet"
+	case peer.Behind > 0:
+		return fmt.Sprintf("%s — %d behind (cursor %d of %d)", peer.URL, peer.Behind, peer.Cursor, peer.LastSeq)
+	case peer.LastSeq == 0:
+		return peer.URL + " — up to date (empty journal)"
+	}
+	return fmt.Sprintf("%s — up to date (%s)", peer.URL, entryCount(peer.LastSeq))
+}
+
+// entryCount keeps the one line an operator reads from saying 1 entries.
+func entryCount(n int64) string {
+	if n == 1 {
+		return "1 entry"
+	}
+	return fmt.Sprintf("%d entries", n)
+}
+
+// yesNo is for the one-line mesh header, where a word beats a column.
+func yesNo(ok bool) string {
+	if ok {
+		return "yes"
+	}
+	return "no"
 }
 
 // summarizeStates is the one-line mesh summary: only the states that occur, in lifecycle order.
@@ -189,6 +249,18 @@ func describeProber(up bool, detail string) string {
 		detail = "no probe worker"
 	}
 	return "unavailable — every check reports unknown (" + detail + ")"
+}
+
+// describeVantage says whether a peer on another network watches any of this server's nodes, and which.
+//
+// A server without one says so with the consequence, because the mistake this line prevents is an
+// operator reading "unavailable" as a verdict about a node that a second pair of eyes would have
+// rescued (docs/OPERATIONS.md §5.1).
+func describeVantage(v *config.Vantage) string {
+	if !v.Valid() {
+		return "none — a node only this server cannot reach stays unreachable"
+	}
+	return v.Peer + " for " + strings.Join(v.Domains, ", ")
 }
 
 // describeQueue renders the scheduler's backlog: how many nodes are overdue, how late the oldest one

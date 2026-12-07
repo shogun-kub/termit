@@ -67,6 +67,30 @@ func TestCountersCarryTheirResultLabel(t *testing.T) {
 	}
 }
 
+// A peer that answered is counted under its name, in a stable order, and a server with no delegation
+// reports no series at all. A peer name is a mesh label, not an inventory item: the node it was asked
+// about never appears.
+func TestVantageAnswersAreCountedByPeer(t *testing.T) {
+	t.Parallel()
+	registry := New(testNow)
+	if body := render(t, registry, Snapshot{}); strings.Contains(body, "termit_mn_probe_vantage_total{") {
+		t.Errorf("a server with no delegation reported a series:\n%s", body)
+	}
+
+	registry.ObserveVantage("mn9")
+	registry.ObserveVantage("mn2")
+	registry.ObserveVantage("mn2")
+	registry.ObserveVantage("") // this process answering is not a delegation, and checks_total counts it
+
+	body := render(t, registry, Snapshot{})
+	if got := line(t, body, "termit_mn_probe_vantage_total{"); got != `termit_mn_probe_vantage_total{vantage="mn2"} 2` {
+		t.Errorf("the first series = %q, want mn2 first (sorted) with two answers", got)
+	}
+	if !strings.Contains(body, `termit_mn_probe_vantage_total{vantage="mn9"} 1`) {
+		t.Errorf("the second peer is missing:\n%s", body)
+	}
+}
+
 func TestHistogramBucketsAreCumulative(t *testing.T) {
 	t.Parallel()
 	registry := New(testNow)

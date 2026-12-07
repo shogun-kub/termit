@@ -45,8 +45,9 @@ func (*mnHarden) Units() hardencmd.Units {
 	}
 }
 
-// Open loads the server's configuration. There is no access log to watch — the server writes its log to
-// the journal, not to a file — so only the kernel's scan meter produces bans here.
+// Open loads the server's configuration. The server is its own web server: it writes every refused
+// request to the failure log, and the guard reads that file with the same parser it uses for a node's
+// nginx log, so a path scanner and a token guesser meet the same ladder here.
 func (h *mnHarden) Open(path string) (*hardencmd.Component, error) {
 	cfg, err := config.Load(path)
 	if err != nil {
@@ -60,6 +61,7 @@ func (h *mnHarden) Open(path string) (*hardencmd.Component, error) {
 			Bans:      cfg.BansPath(),
 			Blocklist: cfg.BlocklistPath(),
 		},
+		AccessLog: cfg.FailuresPath(),
 		// The built-in ranges are the whole protected set on the server: it has no management server of its
 		// own to keep reachable, and ssh_from is already part of that set.
 		Never: nil,

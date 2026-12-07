@@ -78,12 +78,21 @@ const (
 // counters and a latency histogram without the state machine knowing what a metric is.
 type CheckObserver interface {
 	ObserveCheck(result string, took time.Duration)
+	// ObserveVantage is told about a cycle whose verdict came from a peer instead of this process
+	// (docs/IMPLEMENTATION_PLAN.md §5.2.4): a node that looks reachable only because someone else said
+	// so is a fact worth counting.
+	ObserveVantage(peer string)
 }
 
 // Runner checks nodes on a schedule and applies the transition table to what it finds.
 type Runner struct {
-	Store    *store.Store
-	Prober   Prober
+	Store  *store.Store
+	Prober Prober
+	// Vantage, when set, names the peer to ask about a node this server could not reach, so a blocked
+	// path is told apart from a broken node (docs/IMPLEMENTATION_PLAN.md §5.2.4). It is consulted only
+	// after the local attempts failed: an `ok` from it rescues the node, a `failed` agrees with what was
+	// already seen, and no answer at all changes nothing (invariant 2).
+	Vantage  func(node store.UV) (*probe.Vantage, bool)
 	Targeter Targeter
 	Policy   Policy
 	Now      func() time.Time
@@ -183,6 +192,24 @@ func (r *Runner) runCycle(ctx context.Context, node store.UV, retries RetryPolic
 		}
 		if !r.sleep(ctx, time.Duration(retries.Gap)*time.Minute) {
 			return cycle, ctx.Err()
+		}
+	}
+
+	if !okSeen && r.Vantage != nil {
+		if vantage, ok := r.Vantage(node); ok {
+			if result, err := vantage.Probe(ctx, target); err == nil && !result.Unknown() {
+				if err := r.record(ctx, node.ID, target.Transport, result); err != nil {
+					return cycle, err
+				}
+				if r.Metrics != nil && ctx.Err() == nil {
+					r.Metrics.ObserveVantage(result.Vantage)
+				}
+				if result.OK {
+					// Another network reached it, so the node serves; this overrules the local failure.
+					okSeen = true
+					last = result
+				}
+			}
 		}
 	}
 
@@ -286,6 +313,9 @@ func (r *Runner) record(ctx context.Context, uvID, transport string, result prob
 		if result.Err != nil {
 			payload["error"] = result.Err.Error()
 		}
+		if result.Vantage != "" {
+			payload["vantage"] = result.Vantage
+		}
 		body, err := json.Marshal(payload)
 		if err != nil {
 			return err
@@ -293,6 +323,14 @@ func (r *Runner) record(ctx context.Context, uvID, transport string, result prob
 		detail = string(body)
 	} else if result.Err != nil {
 		detail = result.Err.Error()
+	}
+	// The egress travels with the check that measured it: the probe has already asked the tunnel
+	// where it leaves, and a row that cannot say is left alone (SetUVEgress ignores an empty value).
+	// A failure here must not lose the check itself, so it is logged below by the caller's error.
+	if result.Egress != "" {
+		if err := r.Store.SetUVEgress(ctx, uvID, result.Egress, result.ExitIP, "", r.Now().UTC()); err != nil {
+			return err
+		}
 	}
 	return r.Store.AppendCheck(ctx, store.Check{
 		UVID:       uvID,
