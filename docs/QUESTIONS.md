@@ -356,9 +356,11 @@ disguise than one that answers.
 **Q9.1** Traffic accounting / limits / expiry: out of scope for v1?
 **Rec** Out of scope; Xray stats API kept available for later.
 **Why** The concept has no quota; adding it later touches the probe and the DB.
-**Decided 2026-12-08: in scope, per node.** The owner made a traffic cap a goal (`DESCRIPTION.md` §2,
-goal 7); the design is `IMPLEMENTATION_PLAN.md` §5.2.2. Expiry and billing stay out, and this is a
-quota with a period, not per-second rate limiting.
+**Decided 2026-12-08: in scope, per node, two caps.** The owner made a traffic cap a goal
+(`DESCRIPTION.md` §2, goal 7); the design is `IMPLEMENTATION_PLAN.md` §5.2.2. A full cap on interface
+bytes and a mesh cap on proxied bytes, the second no lower than half the first and no higher than it —
+the floor stops a node from taking a mesh's exits while reserving most of its own plan for its owner.
+Expiry and billing stay out, and this is a quota with a period, not per-second rate limiting.
 
 **Q9.2** Notifications to the UV owner on state change (blocked/unblocked/unavailable): email,
 Telegram bot, or just `termit-uv status`?

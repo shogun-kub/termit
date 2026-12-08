@@ -41,7 +41,9 @@ operator sees the traffic — but the group gains the resilience of many indepen
    are a later, explicit extension, not an accident of shell compatibility.
 7. **A node that knows its own meter.** A provider's byte cap can end a node without warning. The node
    counts what crosses its interface, stops proxying at a reserve below the cap while SSH, ACME, the
-   decoy and the sync keep working, reports the number, and comes back when the period resets.
+   decoy and the sync keep working, reports the number, and comes back when the period resets. Two caps:
+   one on all interface traffic, one on what the mesh pulls through the node, the second never below
+   half the first, so a node that advertises itself cannot reserve most of the plan for its own owner.
 
 ## 3. Non-goals (v1)
 

@@ -2780,6 +2780,17 @@ owner lifted that (§2, goal 7), so what is left is the design, not the argument
 per-second rate limiting out — this is a quota with a period, and the limiter stays where it was. What a
 quota still needs, besides the numbers, is a new state in the lifecycle: not a config flag.
 
+**Two caps, and the second is a slice of the first.** `traffic.cap` counts everything the interface
+carries; `traffic.mesh_cap` counts what the mesh pulls through the node — interface bytes and Xray's
+proxied bytes, the first two rows of the table below. The mesh cap may not be set below half the full
+cap, nor above it, and the loader and `init` refuse either: an operator who advertises a node into the
+mesh and reserves most of the plan for their own traffic is freeloading on everybody else's exits, and
+half the plan is the floor that makes a peer's contribution mean something. Equal caps are the default,
+a node that gives the mesh everything it can. Both caps end in the same `limited` state and the same
+local action — proxying stops, the node leaves the peer set, direct traffic and the decoy stay up —
+because the provider counts the owner's own bytes against the same plan; the report names which cap
+tripped, and the mesh cap is usually the one that does.
+
 The operator has to say what the provider bills; the node cannot know it:
 
 | source | counts | matches the bill | cost |
@@ -2801,22 +2812,27 @@ The awkward parts, which are the actual work:
   counter and a start date.
 - **Headroom.** A cap at 100% leaves nothing for the agent, ACME or the owner's SSH, and those are
   exactly what must never be cut. Stop proxying at a configured reserve below the limit; direct traffic
-  and the decoy stay up.
+  and the decoy stay up. The reserve belongs to the full cap: the mesh cap is a plain number, because
+  direct bytes never count as mesh.
 - **Enforcement and state.** Peers must stop being handed the node, but the node must not look "failed".
   The honest shape is a new self-reported state (`limited`) — out of peers' configs like `blocked`, and
-  automatically `active` when the period resets, unlike `blocked`, which needs an unblock. That is a
-  state-machine change, and the reason this is not a small patch.
+  automatically `active` when the period resets, unlike `blocked`, which needs an unblock. The two caps
+  share it, the report names the one that tripped, and the local action is one, because the provider
+  charges the owner's own bytes to the same plan. That is a state-machine change, and the reason this is
+  not a small patch.
 - **Lag.** Daily sync is too slow to report; enforcement is local, the report rides the next sync, and a
   one-minute local poll is plenty for a multi-GiB cap.
 - **Restarts and reboots.** Xray counters reset with the process; persist an offset and notice the reset
   (a counter below the last seen). Interface counters reset on reboot; persist a baseline and add the
   delta, treating a drop as a new baseline rather than negative traffic.
 
-Acceptance: on the lab, a 50 MiB cap stops proxying at the reserve while SSH, the decoy, ACME and the
-agent keep working; restarting the core does not lose the reported total; the next period returns the
-node to `active` with no operator action; the peer set drops it while limited and gets it back;
-`termit-mn status` shows the number and the period. This is a quota, not per-second rate limiting
-(§3.4.12).
+Acceptance: on the lab, a 50 MiB full cap and a 25 MiB mesh cap — the mesh cap stops proxying first and
+leaves the other half of the plan to the owner's direct traffic, and the full cap stops it too when the
+bytes were the owner's own; SSH, the decoy, ACME and the agent keep working throughout; restarting the
+core does not lose the reported total; the next period returns the node to `active` with no operator
+action; the peer set drops it while limited and gets it back; a mesh cap below half the full cap, or
+above it, is refused with the reason; `termit-mn status` shows both numbers and the period. This is a
+quota, not per-second rate limiting (§3.4.12).
 
 #### 5.2.3 The MN and a node on one machine
 
