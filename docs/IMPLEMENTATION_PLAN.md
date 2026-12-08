@@ -3115,9 +3115,16 @@ its users, and the reason the 404 for a pending or removed node is marked benign
 rotated picked the new URL up at the next cycle and rebuilt its page from it.
 
 Not proved here: the ban ladder itself. `inet termit_mn` belongs to the firewall command, so the ladder
-needs `firewall on` on the host, and this pass left the host firewall as installed. The production pass
-that flips `prerelease` and moves `latest` is still outstanding; `docs/RELEASE.md` §5 says what it must
-show and §3 says why the flip waits for it.
+needs `firewall on` on the host, and this pass left the host firewall as installed.
+
+**2026-12-08.** The production server took the release first: `mn.sh --version v0.8.0` over 0.7.0,
+registry backed up to `termit-20261208T054027Z.tar.gz`, schema migrated 6 → 11, seven active nodes and
+the certificate intact, and `uv check now` on a 0.7.0 node answered `check_ok`, so the mixed mesh
+works. The owner then removed the pre-release flag, which moved `releases/latest` to `0.8.0` with the
+production nodes still on 0.7.0; §8 of `docs/RELEASE.md` asks for that pass on the nodes, and it is the
+next step. The first one met the layout change head-on: `termit-uv upgrade` on a 0.7.0 node stops at
+`the release's SHA256SUMS lists no termit-uv_v0.8.0_linux_amd64`, so that hop is the installer, and
+`docs/guide/updating.md` now says so.
 
 ### 5.3 Parked
 

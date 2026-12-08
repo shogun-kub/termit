@@ -134,7 +134,9 @@ recorded in [`docs/IMPLEMENTATION_PLAN.md`](docs/IMPLEMENTATION_PLAN.md) (§3.4.
 management server in a container and two nodes behind real domains — with the host firewall confirmed and
 surviving a reboot, the ban engine and the blocklist active, WARP egress verified through Cloudflare's own
 trace, the owner's page reachable over TLS, and a phone app passing traffic through both nodes.
-`0.8.0` has not had that pass yet: until it is recorded, the GitHub release stays marked a pre-release.
+`0.8.0` was published on 2026-12-08 with the pass on its nodes still outstanding, by the owner's
+decision: [`docs/IMPLEMENTATION_PLAN.md`](docs/IMPLEMENTATION_PLAN.md) §5.2.8 records what the lab
+proved and what it did not.
 `v0.3.2` and its predecessors carry their own sections of the same changelog. See
 [what is planned](#what-is-planned).
 
