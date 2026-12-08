@@ -114,6 +114,11 @@ func TestFetchRefusesAnAssetTheSumsDoNotList(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "lists no") {
 		t.Fatalf("err = %v, want a missing-archive refusal", err)
 	}
+	// The 0.7.0 client met exactly this against a 0.8.0 release, and the message was all it said: a
+	// reader who cannot upgrade needs the way out, not only the miss.
+	if !strings.Contains(err.Error(), "uv.sh --version v9.9.9") {
+		t.Errorf("err = %v, want it to name the installer", err)
+	}
 }
 
 // TestFetchRefusesAnArchiveWithoutTheBinary: a verified archive that does not hold the component is a

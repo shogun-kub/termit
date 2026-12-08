@@ -4,23 +4,28 @@
 
 The server and its nodes update separately: the server replaces its own binary, and a node installs the
 release its server reports. The server always goes first. A half-updated mesh keeps carrying traffic —
-`api_version` is 1 in both 0.6.0 and 0.7.0.
+`api_version` is 1 in 0.6.0 through 0.8.0.
 
 `termit-mn update` and `termit-uv upgrade` arrived in 0.7.0, so a 0.6.0 install does not have them yet.
 Getting to 0.7.0 means running the installer scripts again, this time with `--version v0.7.0`. From
 0.7.0 on, those two commands do the same job.
 
+0.8.0 is the one release since then that a node cannot reach with `upgrade` alone: it publishes one
+archive per architecture, and a 0.7.0 binary still asks the release for the loose file it was built
+against. That step is the script, `sh uv.sh --version v0.8.0 --no-enroll`; from 0.8.0 on, `upgrade`
+follows the server again.
+
 0.5.1 and 0.5.2 take the same path as 0.6.0. Their configuration is a subset of 0.7.0's (the newer keys
 are optional), and the state schema is 1 in all of them, so nothing has to be edited by hand. Both were
 taken to 0.7.0 on the lab with their identities and client links unchanged.
 
-## From 0.6.0 to 0.7.0
+## From 0.7.0 to 0.8.0
 
 ### The server
 
 ```bash
-wget -qO mn.sh https://github.com/shogun-kub/termit/releases/download/v0.7.0/mn.sh
-sh mn.sh --version v0.7.0
+wget -qO mn.sh https://github.com/shogun-kub/termit/releases/download/v0.8.0/mn.sh
+sh mn.sh --version v0.8.0
 termit-mn version
 termit-mn status
 ```
@@ -33,12 +38,16 @@ the master key, the admin token and the certificate stay as they are; the archiv
 ### Each node
 
 ```bash
-wget -qO uv.sh https://github.com/shogun-kub/termit/releases/download/v0.7.0/uv.sh
-sh uv.sh --version v0.7.0 --no-enroll
+wget -qO uv.sh https://github.com/shogun-kub/termit/releases/download/v0.8.0/uv.sh
+sh uv.sh --version v0.8.0 --no-enroll
 termit-uv version
 termit-uv doctor
 termit-uv sync
 ```
+
+A node on 0.7.0 cannot cross this step with `termit-uv upgrade`: it stops with `the release's
+SHA256SUMS lists no termit-uv_v0.8.0_linux_amd64`, because the release no longer publishes that
+file. The script above is the way, and it is also the way a fresh install takes.
 
 `--no-enroll` keeps the node in the mesh. `init` rewrites what the configuration asks for — units, vhost,
 core config, decoy — and never regenerates the identity, the certificate, the credentials or the client
@@ -79,7 +88,7 @@ a ban that is already in place.
 ### Check the mesh
 
 ```bash
-termit-mn uv list      # every node: termit-uv v0.7.0
+termit-mn uv list      # every node: termit-uv v0.8.0
 ```
 
 ## From now on
@@ -105,7 +114,7 @@ ends with one. `--apply` backs the registry up first, keeps the old binary at `/
 restores it if the restart fails; the archive is the way back if the new build migrated the database before
 it failed. `upgrade` does the same with `termit-uv.prev`, then lets the new binary run `init`, because the
 new release knows what it needs. A node on a pre-release build is refused on purpose: name the release
-(`termit-uv upgrade --to v0.7.0`) or run the script again — a node follows releases, never `p<n>` builds.
+(`termit-uv upgrade --to v0.8.0`) or run the script again — a node follows releases, never `p<n>` builds.
 
 ## If it goes wrong
 
