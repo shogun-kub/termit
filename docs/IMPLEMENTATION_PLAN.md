@@ -3,7 +3,8 @@
 ## 1. How to read this document
 
 Companion to [`DESCRIPTION.md`](DESCRIPTION.md). This document is ordered by implementation order:
-what shipped long ago first, then the current release, then what is not implemented. For each release it
+what shipped long ago first, then the release before this one, then `0.8.0` — what it carried, what it
+left for the next release, and what is parked. For each release it
 says what shipped and why, keeps the design notes that belong to it, and records what a lab or production
 pass observed. The decisions and the risks we are buying down are kept in the sections a reader needs while
 working (§7).
@@ -2275,7 +2276,7 @@ instead of warning about the node's own address, and `init --hysteria` prints it
 answers `200`, `doctor` 20 ok and `in sync: 5 client(s), 3 peer(s)`. The `0.6.0` binary still prints the old
 probe warning during `init` — the fix ships in `0.7.0`.
 
-## 4. Current release: 0.7.0
+## 4. Previous release: 0.7.0
 
 ### 4.1 The scope and the order it lands in
 
@@ -2498,16 +2499,17 @@ certificates, the keys and the client links stayed, `doctor` ended `ok`, and the
 after the nodes synced. That run also settled the shape of the page: 0.6.0 has no `update`/`upgrade`, so
 the jump to 0.7.0 is the scripts', and the commands the release adds are what a 0.7.0 mesh uses after it.
 
-## 5. Not implemented yet
+## 5. 0.8.0 and what is left
 
-Everything after `0.7.0` is postponed — with one exception, already on `dev` (§5.1.3): understood and
-wanted, and nothing shipped depends on it. Each item names the rule that keeps it out and what it depends
-on, so nobody re-discovers the reason from scratch.
+`0.8.0` shipped on 2026-12-07 and was promoted on 2026-12-08 (§5.2.8). This chapter keeps the scope it was
+planned with and what it actually carried (§5.1, §5.2), then the two items it left and the condition that
+un-parks each (§5.3). Everything here names the rule or the decision that keeps it out, so nobody
+re-discovers the reason from scratch.
 
 ### 5.1 Small items folded into 0.8.0
 
-There is no `0.7.1`: the next release is `0.8.0`, so the three small items that stood here land in it
-instead of a patch line. One is already on `dev` (§5.1.3). The other two — the parameters inside the
+There was no `0.7.1`: the three small items that stood here landed in `0.8.0` instead of a patch line.
+One shipped on `dev` first (§5.1.3). The other two — the parameters inside the
 profile envelope and the family on the MASQUE transport — moved to §5.3.2 and §5.3.3 on 2026-11-27:
 neither was blocked by anything in this repository.
 
@@ -2530,10 +2532,16 @@ What was dropped, and why it stays dropped: "UV refuses to run" is a refusal key
 and it can strand a node that is otherwise healthy — the case `doctor` reports, not one it should enforce.
 A node below the floor is a node to upgrade, and the mesh keeps working meanwhile.
 
-### 5.2 0.8.0
+### 5.2 0.8.0's scope: what it carried and what stayed out
 
-The next feature release. The order below is the order they will be attempted; each names the constraint
-that keeps it out and what it depends on.
+The order below is the order the items were attempted; each names the constraint that kept it out and what
+it depends on.
+
+**Before the two that stayed out, the gate.** `deploy/vulnerabilities.json` carries `GO-2026-5288` with
+`must_be_gone_by: 0.8.1`, and `deploy/vulngate` refuses to cut any version at or past that deadline while
+the entry stands. Nothing in the tree clears it: the pinned module is already past the fix, and the record
+on `vuln.go.dev` is stale. The next release therefore starts with a decision about that entry — a
+corrected record, an extension with new evidence, or a documented acceptance — not with a feature.
 
 **What 0.8.0 actually carried, 2026-11-28.** Four of the six: §5.2.1 (a second management server in the
 mesh, with the ten lab drills green), §5.2.4 (the second vantage, including the `status` line and the
@@ -2765,8 +2773,12 @@ Nothing counts bytes today: MN knows a node answers checks and nothing else. VPS
 node can be suspended by its provider without warning — which removes a working exit and, because the
 next failed check is up to a day away, leaves peers pointing at a dead endpoint. A cap the node enforces
 itself keeps it reachable for SSH, ACME, sync and the decoy, and takes it out of rotation before the
-provider does. It is out because `DESCRIPTION.md` §3 lists traffic accounting and quotas as non-goals and
-§3.4.12 keeps rate limiting out; a quota is also a new state in the lifecycle, not a config flag.
+provider does.
+
+**A goal since 2026-12-08.** `DESCRIPTION.md` §3 listed traffic accounting and quotas as non-goals; the
+owner lifted that (§2, goal 7), so what is left is the design, not the argument. §3.4.12 still keeps
+per-second rate limiting out — this is a quota with a period, and the limiter stays where it was. What a
+quota still needs, besides the numbers, is a new state in the lifecycle: not a config flag.
 
 The operator has to say what the provider bills; the node cannot know it:
 
@@ -3092,7 +3104,7 @@ operator disabled is the exception, because the operator disabled the node and n
 real, the 404 is marked benign at the source, and the client is left alone. That is the trade a node
 already makes with a wrong `proxy path`, the ban is bounded, and a fresh link is the fix.
 
-#### 5.2.8 The 0.8.0 lab pass
+#### 5.2.8 The 0.8.0 passes
 
 **2026-12-07.** `v0.8.0` was tagged on `3ccadf9`, the merge of `release/v0.8.0` into `main`, and published
 as a pre-release. All four lab machines then took it from the published artifacts, not from a local build:
@@ -3238,10 +3250,10 @@ v0.5.0 took part of this list back off it (§3.6); everything here without a cor
 
 - Other xray-core protocol kinds; MTProto (§3.6.1). REALITY and Shadowsocks were dropped on 2026-11-22, with
   the reasons recorded in §3.6.1; Trojan was considered and left out there too.
-- Multi-vantage probing (§5.2.4); federation between independent MNs; MN replication in one mesh
-  (§5.2.1); node reputation.
+- Federation between independent MNs; node reputation. Multi-vantage probing (§5.2.4) and replication
+  in one mesh (§5.2.1) shipped in `0.8.0` and are no longer deferred.
 - One machine running both the MN and a node (§5.2.3).
-- Web admin UI; traffic accounting and quotas (§5.2.2); Telegram bot.
+- Web admin UI; Telegram bot. Traffic accounting and quotas left this list on 2026-12-08 (§5.2.2).
 - IPv6-only nodes; non-Debian distributions (an explicit portability milestone, not a side effect).
 - Hot certificate reload without a restart (depends on Xray capabilities).
 
@@ -3312,6 +3324,8 @@ self-signed chain is why `acme.skip_tls_verify` exists.
 
 ### 7.5 Estimated effort
 
+The v1 milestones as they were planned; the work in §5.2.2 and §5.2.3 is not estimated here.
+
 | Milestone | Ideal days | Cumulative |
 |---|---|---|
 | M0 spikes + scaffolding | 3–5 | 3–5 |
@@ -3346,7 +3360,7 @@ path cooperate.
 | R4 | Daily convergence means up to 24 h of stale peers | High (by design) | Low | documented; `termit-mn check now` + admin CLI for urgent cases; sync interval configurable |
 | R5 | Let's Encrypt path untested in the LAN lab | High | Medium | Pebble covers the ACME code path; the real-domain pass gates promoting a release out of pre-release, and the workflow publishes pre-release until it is done |
 | R6 | MN compromise or DB theft exposes all pair credentials | Low | Critical | master key can live outside the DB; backups encrypted by the operator; threat model documented |
-| R7 | Scope creep toward a panel/quota/billing product | High | Medium | non-goals list is explicit; v1 API stays minimal |
+| R7 | Scope creep toward a panel/quota/billing product | High | Medium | the non-goals list is explicit; the one exception is the per-node cap (§5.2.2), scoped there and nowhere else; v1 API stays minimal |
 | R8 | Dependency churn (SQLite, ACME, xray-core pinning) | Medium | Medium | pin versions + checksums, `govulncheck`, small module graph |
 | R9 | Development host has no Go/Docker and targets Linux | High | Low | M0.1 installs the toolchain; cross-compile; lab machines are the runtime |
 | R10 | Decoy templates look fake | Medium | Medium | user supplies the inspiration source; generator is pluggable; `termit-uv renew-site` iterates |

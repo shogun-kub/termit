@@ -185,12 +185,12 @@ one is proved on production. The constraints behind each are in
 
 **Next release**
 
-Two items that are understood, designed and waiting on a decision rather than on code:
+Two items that are understood and waiting on the owner's decision rather than on code:
 
 - **A traffic limit per node.** A provider suspends a node that crosses its plan without warning. A cap the
   node enforces itself takes it out of rotation with headroom left for SSH, ACME and the agent, and brings
-  it back when the period resets. It needs a new state in the lifecycle, which `docs/DESCRIPTION.md` §3
-  currently rules out as a non-goal, so the design has to change before the code does.
+  it back when the period resets. It needs a new state in the lifecycle; the non-goal that stood in the
+  way was lifted on 2026-12-08, so what remains is the design.
 - **The server and a node on one machine.** Two boxes are the expensive part of a small mesh. One box must
   keep exactly one listener per port and one certificate per name; whose nginx owns `:443` is the open
   decision.
@@ -203,9 +203,9 @@ for.
 
 **Later**
 
-- Other protocol kinds (MTProto), a web admin interface, a Telegram bot, traffic accounting, federation
-  between independent meshes, node reputation, IPv6-only nodes, non-Debian distributions, and reloading a
-  certificate without a restart.
+- Other protocol kinds (MTProto), a web admin interface, a Telegram bot, federation between independent
+  meshes, node reputation, IPv6-only nodes, non-Debian distributions, and reloading a certificate without
+  a restart.
 
 ## Licence
 

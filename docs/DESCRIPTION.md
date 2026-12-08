@@ -39,6 +39,9 @@ operator sees the traffic — but the group gains the resilience of many indepen
    has an explicit rule, is auditable, and never depends on a check the actor could not perform.
 6. **Debian stable first.** Debian 13 (trixie) amd64 and arm64 are the target. Other distributions
    are a later, explicit extension, not an accident of shell compatibility.
+7. **A node that knows its own meter.** A provider's byte cap can end a node without warning. The node
+   counts what crosses its interface, stops proxying at a reserve below the cap while SSH, ACME, the
+   decoy and the sync keep working, reports the number, and comes back when the period resets.
 
 ## 3. Non-goals (v1)
 
@@ -47,7 +50,8 @@ operator sees the traffic — but the group gains the resilience of many indepen
 - REALITY. Dropped on 2026-11-22: in its honest form (`dest` = the node's own vhost) it is externally the
   TLS the node already serves, and the variant that is cheaper to deploy is the one active probing catches
   (§3.6.1 of the plan).
-- Traffic accounting, quotas, expiry, billing, Telegram bots.
+- Expiry, billing and Telegram bots. Traffic accounting left this list on 2026-12-08 (§2, goal 7): a
+  per-node cap with a period and a reserve, not per-user metering.
 - A web admin UI on MN. v1 is an HTTP API plus the `termit-mn` CLI.
 - Multi-tenant MN (several independent groups on one instance), federation between MNs, or
   peer-to-peer gossip between UVs.
