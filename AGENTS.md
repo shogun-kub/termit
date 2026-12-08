@@ -275,12 +275,13 @@ already passed CI and the lab.
   `deploy/release --version` and the changelog heading. There is no version file to edit.
 - **`push --force` is forbidden on `main` and `dev`.** Do not amend someone else's commit.
 - **A final release carries no documentation its own publication falsifies.** The tree behind a
-  `v<version>` tag is immutable and is what a participant reads, so before that tag sweep for claims that
-  stop being true the moment it lands: "stays a pre-release until …", "the pass is outstanding", an asset
-  list or install command the previous release changed, a "planned" item that has shipped. A `p<n>` build
-  may leave them standing; a non-`p` one may not. `docs/RELEASE.md` §6 steps 3–4 are the sweep — run them
-  once more after the last doc commit, not only when the release branch is cut. `0.8.0` is the example:
-  the pre-release flag came off and the released README still called the release a pre-release.
+  `v<version>` tag is immutable and is what a participant reads, so before that tag sweep for
+  claims that stop being true the moment it lands: "stays a pre-release until …", "the pass is
+  outstanding", an asset list or install command the previous release changed, a "planned" item
+  that has shipped. A `p<n>` build may leave them standing; a non-`p` one may not.
+  `docs/RELEASE.md` §6 steps 3–4 are the sweep — run them once more after the last doc commit, not
+  only when the release branch is cut. `0.8.0` is the example: the pre-release flag came off and the
+  released README still called the release a pre-release.
 
 The rest — pre-releases, the counter, the final tag, the "latest" pointer, what must be proved on
 production, the advisory gate and the checklist we run before every tag — is
