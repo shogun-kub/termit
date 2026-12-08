@@ -3126,6 +3126,19 @@ next step. The first one met the layout change head-on: `termit-uv upgrade` on a
 `the release's SHA256SUMS lists no termit-uv_v0.8.0_linux_amd64`, so that hop is the installer, and
 `docs/guide/updating.md` now says so.
 
+The nodes this workstation can reach took it the same day: `gn` (the owner had already run the
+installer; it was checked here), `then5` and `then4`, each with `sh uv.sh --version v0.8.0
+--no-enroll`. All three had been on 0.7.0 and met exactly that change. Each converged with five
+steps `ok` and thirteen `present`, kept its identity, certificate, Hysteria2 transport and firewall
+table, and came back as `termit-uv v0.8.0 (3ccadf9)`. `doctor` said `firewall ok` on the two that
+carry the table, `warp status` reported the MASQUE sidecar on `then5` and `then4` with exits in
+Helsinki and Warsaw, `gn` exited through `104.28.218.38`, and the server probed all three with
+`check_ok`. One `termit-uv agent --once` per node was needed to move the `AGENT` column to
+`v0.8.0`: the sync that `init` performs runs before the new agent starts.
+
+Four more nodes in the registry are other people's machines. This workstation holds no key for
+them, so they stay on 0.7.0 until their owners take the note, and the pass is open rather than red.
+
 ### 5.3 Parked
 
 Understood, wanted, and out of every release's scope: each is waiting for a user or for something outside

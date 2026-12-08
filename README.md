@@ -134,9 +134,9 @@ recorded in [`docs/IMPLEMENTATION_PLAN.md`](docs/IMPLEMENTATION_PLAN.md) (§3.4.
 management server in a container and two nodes behind real domains — with the host firewall confirmed and
 surviving a reboot, the ban engine and the blocklist active, WARP egress verified through Cloudflare's own
 trace, the owner's page reachable over TLS, and a phone app passing traffic through both nodes.
-`0.8.0` was published on 2026-12-08 with the pass on its nodes still outstanding, by the owner's
-decision: [`docs/IMPLEMENTATION_PLAN.md`](docs/IMPLEMENTATION_PLAN.md) §5.2.8 records what the lab
-proved and what it did not.
+`0.8.0` was published on 2026-12-08: the server and the three nodes this repository's owner holds
+took it that day, and [`docs/IMPLEMENTATION_PLAN.md`](docs/IMPLEMENTATION_PLAN.md) §5.2.8 records
+what was proved and what the registry still shows on 0.7.0.
 `v0.3.2` and its predecessors carry their own sections of the same changelog. See
 [what is planned](#what-is-planned).
 
