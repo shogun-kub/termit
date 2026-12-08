@@ -2543,6 +2543,11 @@ the entry stands. Nothing in the tree clears it: the pinned module is already pa
 on `vuln.go.dev` is stale. The next release therefore starts with a decision about that entry — a
 corrected record, an extension with new evidence, or a documented acceptance — not with a feature.
 
+**The next release is those two, and nothing else.** Traffic limits first: the design is understood
+apart from the numbers §5.2.2 asks for, the work is self-contained — one new state, one configuration
+block, one line in `termit-mn status` — and the lab can prove all of it. The combined box second: it
+changes the install and uninstall path of both binaries and waits on the decision §5.2.3 records.
+
 **What 0.8.0 actually carried, 2026-11-28.** Four of the six: §5.2.1 (a second management server in the
 mesh, with the ten lab drills green), §5.2.4 (the second vantage, including the `status` line and the
 metric), §5.2.5 (completion, with the per-command flag table) and §5.2.6 (the WebSocket rendering, off
