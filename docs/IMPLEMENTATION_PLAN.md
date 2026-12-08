@@ -2781,22 +2781,33 @@ per-second rate limiting out — this is a quota with a period, and the limiter 
 quota still needs, besides the numbers, is a new state in the lifecycle: not a config flag.
 
 **Two caps, and the second is a slice of the first.** `traffic.cap` counts everything the interface
-carries; `traffic.mesh_cap` counts what the mesh pulls through the node — interface bytes and Xray's
-proxied bytes, the first two rows of the table below. The mesh cap may not be set below half the full
-cap, nor above it, and the loader and `init` refuse either: an operator who advertises a node into the
-mesh and reserves most of the plan for their own traffic is freeloading on everybody else's exits, and
-half the plan is the floor that makes a peer's contribution mean something. Equal caps are the default,
-a node that gives the mesh everything it can. Both caps end in the same `limited` state and the same
-local action — proxying stops, the node leaves the peer set, direct traffic and the decoy stay up —
-because the provider counts the owner's own bytes against the same plan; the report names which cap
-tripped, and the mesh cap is usually the one that does.
+carries; `traffic.mesh_cap` counts what the mesh pulls through the node — interface bytes and the
+per-user Xray counters of the clients that arrived through sync, the first two rows of the table below.
+The node's own devices (`termit-uv device add`, `local_users` in the state) share the inbound but are
+not mesh users, and their bytes count against the full cap only. The mesh cap may not be set below
+half the full cap, nor above it, and the loader and `init` refuse either: an operator who advertises a
+node into the mesh and reserves most of the plan for their own devices is freeloading on everybody
+else's exits, and half the plan is the floor that makes a peer's contribution mean something. Equal
+caps are the default, a node that gives the mesh everything it can.
+
+The caps enforce differently, and that is the reason for having two. When the mesh cap trips, the mesh
+users are taken out of the running inbound — a hot update, the path a peer removal already takes — and
+the node leaves the peer set, while the owner's devices keep proxying on what is left of the plan: the
+owner paid for that share and the floor is what keeps it from being more than half. This is the one
+place where the meter overrides the sync answer, and the override is deliberate: the response still
+lists every mesh client, and the agent declines to program them while the cap holds, because the
+alternative is a client handed a node that is out of quota. When the full cap minus its reserve trips,
+every proxied user goes, mesh and local alike, because the provider charges them all to one plan;
+direct traffic, the decoy and the agent stay up either way. Both end in the same self-reported
+`limited` state, so the node leaves the rotation without looking failed, and the report names the cap
+and the group it stopped.
 
 The operator has to say what the provider bills; the node cannot know it:
 
 | source | counts | matches the bill | cost |
 |---|---|---|---|
 | interface, `/sys/class/net/<if>/statistics/{rx,tx}_bytes` | every byte, proxy or not | yes — what the hypervisor or veth counts | none; the interface is config (default: the default route's) |
-| Xray `stats` + `policy.system` | proxied bytes, per user if wanted | no — misses TLS/nginx overhead and retransmits | resets on restart; needs a persisted offset |
+| Xray `stats` + `policy.system` | proxied bytes, split by group: mesh users from sync, local users from `device add` | no — misses TLS/nginx overhead and retransmits | resets on restart; needs a persisted offset |
 | provider API | exactly the bill | exactly | one integration per provider, secrets, network calls — out of scope |
 
 Default to enforcing on interface **egress** (`tx_bytes`): proxy responses dominate it and most VPS bill
@@ -2817,22 +2828,23 @@ The awkward parts, which are the actual work:
 - **Enforcement and state.** Peers must stop being handed the node, but the node must not look "failed".
   The honest shape is a new self-reported state (`limited`) — out of peers' configs like `blocked`, and
   automatically `active` when the period resets, unlike `blocked`, which needs an unblock. The two caps
-  share it, the report names the one that tripped, and the local action is one, because the provider
-  charges the owner's own bytes to the same plan. That is a state-machine change, and the reason this is
-  not a small patch.
+  share it and the report names the one that tripped; the local action is the one described above, mesh
+  users dropped at the mesh cap and everyone at the full one. That is a state-machine change, and the
+  reason this is not a small patch.
 - **Lag.** Daily sync is too slow to report; enforcement is local, the report rides the next sync, and a
   one-minute local poll is plenty for a multi-GiB cap.
 - **Restarts and reboots.** Xray counters reset with the process; persist an offset and notice the reset
   (a counter below the last seen). Interface counters reset on reboot; persist a baseline and add the
   delta, treating a drop as a new baseline rather than negative traffic.
 
-Acceptance: on the lab, a 50 MiB full cap and a 25 MiB mesh cap — the mesh cap stops proxying first and
-leaves the other half of the plan to the owner's direct traffic, and the full cap stops it too when the
-bytes were the owner's own; SSH, the decoy, ACME and the agent keep working throughout; restarting the
-core does not lose the reported total; the next period returns the node to `active` with no operator
-action; the peer set drops it while limited and gets it back; a mesh cap below half the full cap, or
-above it, is refused with the reason; `termit-mn status` shows both numbers and the period. This is a
-quota, not per-second rate limiting (§3.4.12).
+Acceptance: on the lab, a 50 MiB full cap and a 25 MiB mesh cap with one mesh client and one local
+device pulling: the mesh cap stops the mesh client at its number while the local device keeps
+proxying and the node leaves the peer set as `limited`; the full cap then stops the local device too,
+and SSH, the decoy, ACME and the agent keep working throughout; restarting the core does not lose the
+reported total; the next period returns the node to `active` with no operator action and both users;
+a mesh cap below half the full cap, or above it, is refused with the reason; `termit-mn status` shows
+both numbers, the period and the group that is stopped. This is a quota, not per-second rate limiting
+(§3.4.12).
 
 #### 5.2.3 The MN and a node on one machine
 

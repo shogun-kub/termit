@@ -43,7 +43,9 @@ operator sees the traffic — but the group gains the resilience of many indepen
    counts what crosses its interface, stops proxying at a reserve below the cap while SSH, ACME, the
    decoy and the sync keep working, reports the number, and comes back when the period resets. Two caps:
    one on all interface traffic, one on what the mesh pulls through the node, the second never below
-   half the first, so a node that advertises itself cannot reserve most of the plan for its own owner.
+   half the first. The mesh cap stops mesh users and leaves the owner's own devices the rest of the
+   plan; the full cap stops every proxied user. The floor is what stops a node from taking a mesh's
+   exits while reserving most of its plan for its owner.
 
 ## 3. Non-goals (v1)
 

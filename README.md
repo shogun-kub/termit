@@ -189,9 +189,10 @@ Two items that are understood and waiting on the owner's decision rather than on
 
 - **A traffic limit per node.** A provider suspends a node that crosses its plan without warning. A cap the
   node enforces itself takes it out of rotation with headroom left for SSH, ACME and the agent, and brings
-  it back when the period resets. Two caps: all traffic, and the part the mesh pulls through it, with the
-  second never under half the first. It needs a new state in the lifecycle; the non-goal that stood in
-  the way was lifted on 2026-12-08, so what remains is the design.
+  it back when the period resets. Two caps: all traffic, and the part the mesh pulls through it, which
+  may not be under half the first. The mesh cap stops the mesh's users; the node's own devices keep
+  going on the rest. It needs a new state in the lifecycle; the non-goal that stood in the way was
+  lifted on 2026-12-08, so what remains is the design.
 - **The server and a node on one machine.** Two boxes are the expensive part of a small mesh. One box must
   keep exactly one listener per port and one certificate per name; whose nginx owns `:443` is the open
   decision.

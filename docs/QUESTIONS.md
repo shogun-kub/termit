@@ -358,9 +358,12 @@ disguise than one that answers.
 **Why** The concept has no quota; adding it later touches the probe and the DB.
 **Decided 2026-12-08: in scope, per node, two caps.** The owner made a traffic cap a goal
 (`DESCRIPTION.md` §2, goal 7); the design is `IMPLEMENTATION_PLAN.md` §5.2.2. A full cap on interface
-bytes and a mesh cap on proxied bytes, the second no lower than half the first and no higher than it —
-the floor stops a node from taking a mesh's exits while reserving most of its own plan for its owner.
-Expiry and billing stay out, and this is a quota with a period, not per-second rate limiting.
+bytes and a mesh cap on the bytes of the users that arrived through sync — the node's own devices are
+not mesh users and count against the full cap only. The mesh cap is no lower than half the full cap
+and no higher, and when it trips the mesh users stop while the owner's devices keep the rest; the
+full cap stops everyone. The floor stops a node from taking a mesh's exits while reserving most of its
+own plan for its owner. Expiry and billing stay out, and this is a quota with a period, not per-second
+rate limiting.
 
 **Q9.2** Notifications to the UV owner on state change (blocked/unblocked/unavailable): email,
 Telegram bot, or just `termit-uv status`?
