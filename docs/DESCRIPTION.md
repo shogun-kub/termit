@@ -915,6 +915,8 @@ uv(id, label, domain, self_uuid, probe_uuid, profile_json, state, state_reason,
    failed_cycles, credential_epoch, invite_id, notes,
    next_check_at, last_check_at, cert_sha256, home_mn, home_term)
 uv_transport(uv_id, kind)                 -- what a node reported it serves: vless, hysteria2
+uv_traffic(uv_id, used, cap, mesh_used, mesh_cap,
+           period_end, limited, scope, reason, at)   -- the node's last byte-budget report
 uv_event(id, uv_id, at, from_state, to_state, reason, actor)
 check(id, uv_id, at, kind, ok, latency_ms, error_class, detail_json)
 invite(id, code_hash, created_at, created_by, expires_at, max_uses, used_count, note, revoked_at)
@@ -937,6 +939,14 @@ merge — a server coming back from a partition cannot undo a handoff it missed.
 same row while the mesh was apart end at the same term with different homes, and the row says nothing about
 which is right: the merge refuses that write, so the pull keeps failing until an operator removes one of the
 two records. A term cannot settle a tie, and guessing one would be a split brain with a clean log.
+
+`uv_traffic` is the node's own account of its budget, written by the home on every sync that carries
+one and replicated like the row it belongs to: a journal entry of kind `traffic`, a line in every
+snapshot, and a removal takes it with the node. The server reads one column of it — `limited` — to
+keep a node that reported a spent budget out of every peer set and subscription, and prints the rest
+in `uv show`. It is a report, not a property of the registration, which is why it is a table of its
+own: a node without a budget sends an empty one, and the row that clears a stale limit is the same
+row that carried it.
 
 A node may sync to a replica while its home is down. The replica answers with the last desired state it
 holds plus `read_only`, and keeps the report in `mesh_report`; its puller posts that report to the home,

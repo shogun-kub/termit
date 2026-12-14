@@ -272,6 +272,24 @@ egress line at all — unknown is not direct. The target is Cloudflare's trace e
 prober: with `warp.mode: selected` the answer is about that domain, not about every domain a client
 reaches.
 
+### When a node runs out of its bytes
+
+A node with a byte budget tells the server what it has spent on every sync, and the registry keeps the last
+report. `uv show` prints it:
+
+```
+traffic: 1.1 MiB of 400.0 KiB used, mesh 0 B of 200.0 KiB — limited (full), back 2027-01-01
+```
+
+A node within its budget prints the same numbers without the tail. The state stays `active`, and that is
+not a contradiction: the node still answers the probe, which is the one client a cap keeps, so its checks
+pass. What changes is that the node leaves every peer set and every subscription at its next sync — a link
+to it would answer nothing — and comes back on its own when the report says the limit is gone.
+
+To clear a limit early, raise `traffic.cap` on the node and restart its agent; the next sync sends the new
+numbers and the registry forgets the old verdict. The report is the node's own account: the server never
+decides a cap, and a node that stops reporting keeps whatever it last said.
+
 ### When this server cannot see a node
 
 A check that times out is a verdict: the node is blocked after the grace cycles, even when the broken part

@@ -3,6 +3,26 @@ What each release changed, written for the people who run Termit. Newest first;
 carries every section back to the last release: the versions in between were handed out only as
 pre-releases, and whoever installs the release skipped them.
 
+## Unreleased
+
+### Added
+
+- **A node can budget its bytes.** A `traffic` block in the node's configuration gives it a cap for the
+  plan, a share for the mesh, and a reserve under the cap. The node stops the mesh's clients at the share
+  and every proxied client at the cap, keeps the server's probe, and serves again when the period turns
+  over. `termit-uv status` gains one `traffic:` line, and `status --json` the same numbers. Nothing is
+  throttled: a capped client is removed from the core, so its next connection fails at once. The count is
+  the interface in the chosen direction (egress by default), so SSH, ACME, the decoy and the sync are
+  inside it — that is what a provider bills.
+  Without the block the node counts nothing and its core configuration stays byte for byte what it was.
+
+- **The server knows which node is out of budget.** A node reports its budget on every sync and the
+  registry keeps the last report (`uv_traffic`, schema 12). A node that reported a spent budget leaves
+  every peer set and every subscription at its next sync, and `termit-mn uv show` prints its numbers and
+  its verdict. The report replicates like the rest of the registry, so a replica filters the same way. A
+  node sends the field only to a server that declared `traffic_reports` in its answer, so an upgraded node
+  does not lose its sync to a server that has not been upgraded yet.
+
 ## 0.8.0 — 2026-12-07
 
 ### Added

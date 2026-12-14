@@ -1687,3 +1687,56 @@ There is no password to set. Every pair's user name and password are derived fro
 both the node and the server already hold: the node writes them into the transport's configuration, and the
 server writes the same values into the participant's link. Adding or removing a peer is a sync, not a
 configuration change on the node.
+
+## 15. A byte budget
+
+A provider's monthly plan is a hard number, and the node can stop proxying under it instead of dying at
+it. `traffic` in `/etc/termit/uv/config.yaml` switches the meter on; without the block nothing is counted
+and the core config is unchanged byte for byte.
+
+```yaml
+traffic:
+  cap: 900GiB          # required; the plan's own number
+  mesh_cap: 600GiB     # the mesh's share; >= half of cap, <= cap (default: cap)
+  reserve: 5GiB        # free under cap (default: 5GiB, or a tenth of a cap below that)
+  period_start: 1      # the day of the month the plan renews, 1..28 (default: 1)
+  direction: egress    # egress | ingress | both (default: egress)
+  interface: eth0      # default: the interface holding the default route
+```
+
+Sizes accept `KiB`, `MiB`, `GiB`, `TiB` and plain bytes; an invalid combination fails the configuration at
+load, not at the third week of the month: `mesh_cap` below half of `cap`, `reserve` at or above `cap`, a
+`period_start` outside 1–28, an unknown direction, or an interface name that is not a valid one.
+
+The meter samples `/sys/class/net/<interface>` once a minute and stores the number in the node's state. It
+counts the interface in the chosen direction, `egress` by default, so SSH, ACME, the decoy and the sync are
+included — that is what the provider bills.
+The mesh's share is a second, independent count, read from the core's per-user counters: the generated
+config turns those on only when a budget exists, and the sum covers the credentials the node was given for
+other nodes, not the owner's own devices and not the server's probe.
+
+At `cap` − `reserve` the node stops every proxied client except the probe, reports `limited` with scope
+`full`. At `mesh_cap` it stops only the mesh's clients and leaves the owner's devices, with scope `mesh`.
+Either verdict is cleared by the period rollover, or by raising `cap` above what has been used and
+restarting the agent. A node that cannot read the core's counters is at an unknown for the mesh cap, and
+an unknown never moves a node.
+
+Where the numbers surface:
+
+| Place | What it shows |
+|---|---|
+| `termit-uv status` | one `traffic:` line, only when a budget is configured |
+| `termit-uv status --json` | the same as an object under `traffic` |
+| `termit-mn uv show` | the last report the node sent, and the verdict |
+| `uv_traffic` table | the stored report, one row per node that ever sent one |
+
+A node that reported `limited` leaves every peer set and every subscription at its next sync, because a
+link to a node that refuses clients answers nothing. Its state stays `active`: the probe is the client the
+cap keeps, so the checks keep passing, and the registry shows the verdict in `uv show` instead of inventing
+a state for it.
+
+Only the node's home writes the report. A replica answers a node read-only, keeps what the node sent in
+`mesh_report`, and the home applies it when the servers next talk; from there it replicates like the rest
+of the registry, so every server filters the same way. A node without a budget sends an empty report,
+which is how a limit an operator removed stops being believed.
+
