@@ -3310,6 +3310,35 @@ transport).
 Un-parks when a measurement on a real path shows `packet-up` losing — a blocked request shape, or a
 per-request cost that dominates — or when a client the owner needs implements only another mode.
 
+#### 5.3.5 A container release
+
+A published image that gives somebody a node, and later a server, without a Debian box to install onto. It
+is not started, and the point of writing it down now is the question the image forces: which parts of the
+product are about the machine rather than the tunnel, and therefore must not be in it.
+
+What the host owns today, and what a container would have to give up or take over:
+
+1. **The firewall.** `termit-uv firewall` writes an nftables table, a rollback timer and a boot unit; inside
+   a container that means `--privileged` or managing the host's rules from outside. Neither is acceptable,
+   so the image ships the node without that command and says the host firewall is the host's.
+2. **The units.** The product is two systemd units per role. In an image the container entrypoint becomes
+   the supervisor, and the unit files stay for the bare-metal install; the two paths must not drift.
+3. **Ports and certificates.** `:80` and `:443` are the node's, nginx owns them, and ACME needs the webroot
+   reachable from outside. A container either binds the host's ports or sits behind the host's proxy, and
+   the second changes who renews the certificate.
+4. **WARP.** The `wireguard` transport needs `/dev/net/tun` and a host route the core manages; the `proxy`
+   transport needs a sidecar the image would have to run. Without either, an image is a node that cannot
+   hide its address.
+5. **State.** `/etc/termit`, `/var/lib/termit`, `/var/www/termit` and `/run/termit` become volumes, and an
+   upgrade must never recreate them: the identity and the certificate live there.
+6. **`uninstall --purge` and the upgrade path.** Both assume they own the machine. In an image they own the
+   container, and the host's data is whatever the operator mounts.
+
+Un-parks when a participant who does not run Debian asks for one, and the answer to items 1-4 is written
+down as a decision rather than a flag. The first slice is a node image with the firewall and the units out,
+state on a volume, and the host's nginx holding the ports.
+
+
 ## 6. Explicitly deferred (post-v1)
 
 v0.5.0 took part of this list back off it (§3.6); everything here without a corresponding item stays deferred.
