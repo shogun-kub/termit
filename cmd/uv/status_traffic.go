@@ -17,11 +17,13 @@ type jsonTraffic struct {
 	MeshCap     uint64    `json:"mesh_cap"`
 	Reserve     uint64    `json:"reserve"`
 	Used        uint64    `json:"used"`
+	MeshUsed    uint64    `json:"mesh_used,omitempty"`
 	Direction   string    `json:"direction"`
 	Interface   string    `json:"interface"`
 	PeriodStart time.Time `json:"period_start"`
 	PeriodEnd   time.Time `json:"period_end"`
 	Limited     bool      `json:"limited"`
+	Scope       string    `json:"scope,omitempty"`
 	Detail      string    `json:"detail,omitempty"`
 }
 
@@ -61,6 +63,8 @@ func describeTraffic(cfg *config.Config, node *state.State, now time.Time) jsonT
 	if node.Traffic != nil && node.Traffic.PeriodStart.Equal(start) {
 		out.Used = node.Traffic.Estimate(now, reading).Total(block.DirectionOrDefault())
 		out.Limited = node.Traffic.Limited
+		out.Scope = node.Traffic.Scope
+		out.MeshUsed = node.Traffic.MeshUsed
 	}
 	if out.Limited {
 		out.Detail = "the cap is spent; proxying is off until the period ends"
@@ -72,12 +76,19 @@ func describeTraffic(cfg *config.Config, node *state.State, now time.Time) jsonT
 func describeTrafficLine(t jsonTraffic) string {
 	used := humanBytes(t.Used)
 	cap := humanBytes(t.Cap)
+	share := "cap"
+	if t.Scope == "mesh" {
+		share = "mesh share"
+	}
 	if t.Limited {
-		return fmt.Sprintf("cap reached: %s of %s; proxying is off until %s",
-			used, cap, t.PeriodEnd.Format("2006-01-02"))
+		return fmt.Sprintf("%s reached: %s of %s; proxying is off until %s",
+			share, used, cap, t.PeriodEnd.Format("2006-01-02"))
 	}
 	line := fmt.Sprintf("%s of %s used (%s kept free), ends %s",
 		used, cap, humanBytes(t.Reserve), t.PeriodEnd.Format("2006-01-02"))
+	if t.MeshCap > 0 && t.MeshCap != t.Cap {
+		line += fmt.Sprintf("; mesh %s of %s", humanBytes(t.MeshUsed), humanBytes(t.MeshCap))
+	}
 	if t.Detail != "" {
 		line += "; " + t.Detail
 	}

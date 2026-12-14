@@ -131,6 +131,9 @@ type Loop struct {
 	Hot HotUsers
 	// Reading samples the interface; nil means the kernel's counters.
 	Reading func(iface string) (traffic.Reading, error)
+	// Mesh reads the core's per-user counters, the only way to tell the mesh's bytes from the
+	// owner's own devices. Nil means the mesh cap cannot be enforced.
+	Mesh MeshCounters
 }
 
 func (l *Loop) now() time.Time {

@@ -101,7 +101,11 @@ func (a *application) newLoop(cfg *config.Config) *agent.Loop {
 			if err != nil {
 				return agent.Result{}, err
 			}
+			applier.UserStats = cfg.Traffic != nil
 			applier.Limited = st.Traffic != nil && st.Traffic.Limited
+			if applier.Limited {
+				applier.Scope = st.Traffic.Scope
+			}
 			result, err := applier.Apply(ctx, answer, st.LocalUsers)
 			if err != nil {
 				return result, err
@@ -111,10 +115,18 @@ func (a *application) newLoop(cfg *config.Config) *agent.Loop {
 			if cfg.Hysteria != nil {
 				uuids := make([]string, 0, len(answer.Peers)+len(st.LocalUsers)+1)
 				if applier.Limited {
-					// The QUIC transport carries the same set as the core; a spent budget leaves it
-					// with the prober alone, for the same reason.
+					// The QUIC transport carries the same set as the core: the prober alone at the full
+					// cap, and the owner's own devices beside it at the mesh cap.
 					if answer.Self.ProbeUUID != "" {
 						uuids = append(uuids, answer.Self.ProbeUUID)
+					}
+					if applier.Scope == "mesh" {
+						if st.Identity.SelfUUID != "" {
+							uuids = append(uuids, st.Identity.SelfUUID)
+						}
+						for _, user := range st.LocalUsers {
+							uuids = append(uuids, user.ID)
+						}
 					}
 				} else {
 					if answer.Self.ProbeUUID != "" {
@@ -149,7 +161,9 @@ func (a *application) newLoop(cfg *config.Config) *agent.Loop {
 	// drops clients through is the same one the applier uses.
 	loop.Traffic = cfg.Traffic
 	if st, err := state.LoadInstalled(cfg.Paths.StatePath()); err == nil {
-		loop.Hot = a.hotAPI(cfg, st)
+		hot := a.hotAPI(cfg, st)
+		loop.Hot = hot
+		loop.Mesh = hot
 	}
 	return loop
 }

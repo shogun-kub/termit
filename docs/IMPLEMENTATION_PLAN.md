@@ -2856,9 +2856,14 @@ over `/sys/class/net` with its arithmetic persisted in the state file and its re
 period clock over `period_start`; the traffic line in `termit-uv status`; and the full cap's
 enforcement — at the cap minus the reserve the meter drops every client but the server's probe from
 the running core and asks for a cycle, which rewrites the file with that probe alone, and the period
-rollover clears the limit and hands the clients back. The mesh cap is validated, defaulted and shown,
-and stops nobody yet: it needs the per-user counters, and the server has to learn the state — both
-are the next slices.
+rollover clears the limit and hands the clients back. The mesh cap came with the counters it needs:
+the generated config turns on Xray's per-user statistics only when a budget is configured, so every
+other node's document stays byte-identical, and the meter sums the counters of the clients the applier
+names `peer-…`, which excludes the owner's own devices and the server's probe. At the mesh cap those
+clients leave the running core and the owner's devices keep serving; the core API being unreachable
+is an unknown, not a verdict, so the mesh cap stops nothing in that case. What remains is the server:
+it learns neither number nor the scope, so the registry still shows the node active and subscriptions
+keep offering it until their next render — the report and the state on the server are the next slice.
 
 #### 5.2.3 The MN and a node on one machine
 

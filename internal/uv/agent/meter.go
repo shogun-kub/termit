@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync"
 	"time"
 
@@ -17,7 +18,19 @@ const (
 	// probeEmail is the server's own client on this node. It stays when the node is limited: the prober
 	// has to keep proving the node reachable, or a spent budget would read as a failure.
 	probeEmail = "probe@termit"
+	// meshEmailPrefix is how the applier names a mesh client: the owner's own devices and the
+	// server's probe are the two kinds that are not one.
+	meshEmailPrefix = "peer-"
 )
+
+// isMeshEmail reports whether a client is one the mesh brought: a peer's credential. The owner's
+// own devices, the server's probe and the node's own device are not.
+func isMeshEmail(email string) bool { return strings.HasPrefix(email, meshEmailPrefix) }
+
+// MeshCounters reads the core's per-user counters, by email.
+type MeshCounters interface {
+	UserTraffic(ctx context.Context) (map[string]uint64, error)
+}
 
 // MeterStep samples the interface once, folds the reading into the state and reports whether the
 // applied client set has to be reconciled. Both crossing the cap and starting a new period do.
@@ -68,24 +81,50 @@ func (l *Loop) MeterStep(ctx context.Context) (bool, error) {
 	}
 
 	st.Traffic.Observe(now, reading)
-	used := st.Traffic.Used.Total(l.Traffic.DirectionOrDefault())
-	verdict := traffic.Decide(used, uint64(l.Traffic.Cap), uint64(l.Traffic.ReserveOrDefault()))
+	full := traffic.Decide(st.Traffic.Used.Total(l.Traffic.DirectionOrDefault()),
+		uint64(l.Traffic.Cap), uint64(l.Traffic.ReserveOrDefault()))
+
+	// The mesh's share comes from the core's counters, which are a different source from the
+	// interface. A core that cannot be asked is an unknown, not a verdict: the mesh cap is then
+	// not enforced, because unknown never moves a node.
+	scope := ""
+	if full.Limited {
+		scope = "full"
+	} else if l.Mesh != nil {
+		if counters, err := l.Mesh.UserTraffic(ctx); err == nil {
+			var mesh uint64
+			for email, bytes := range counters {
+				if isMeshEmail(email) {
+					mesh += bytes
+				}
+			}
+			st.Traffic.ObserveMesh(mesh)
+			meshVerdict := traffic.Decide(st.Traffic.MeshUsed, uint64(l.Traffic.MeshCapOrDefault()), 0)
+			if meshVerdict.Limited {
+				scope = "mesh"
+			}
+		} else {
+			l.logger().Debug("agent: per-user counters", "err", err)
+		}
+	}
 
 	reconcile := false
 	switch {
-	case verdict.Limited && !wasLimited:
+	case scope != "" && !wasLimited:
 		st.Traffic.Limited = true
 		st.Traffic.LimitedAt = now
-		st.Traffic.Reason = verdict.Reason
+		st.Traffic.Scope = scope
+		st.Traffic.Reason = reasonFor(scope)
 		reconcile = true
 		// Stop serving before the round trip, not after it: a node at its cap must not keep carrying
 		// traffic while a sync is on the way.
-		if err := l.dropClients(ctx); err != nil {
+		if err := l.dropClients(ctx, scope); err != nil {
 			l.logger().Warn("agent: stop serving at the traffic cap", "err", err)
 		}
-	case !verdict.Limited && wasLimited:
+	case scope == "" && wasLimited:
 		st.Traffic.Limited = false
 		st.Traffic.LimitedAt = time.Time{}
+		st.Traffic.Scope = ""
 		st.Traffic.Reason = ""
 		reconcile = true
 	}
@@ -103,8 +142,17 @@ func (l *Loop) read(iface string) (traffic.Reading, error) {
 	return traffic.Read(iface)
 }
 
-// dropClients takes every client but the server's probe out of the running core.
-func (l *Loop) dropClients(ctx context.Context) error {
+// reasonFor is the one line the state, the status and the server's report show about a limit.
+func reasonFor(scope string) string {
+	if scope == "mesh" {
+		return "the mesh's share of the traffic cap is spent"
+	}
+	return "the traffic cap is spent"
+}
+
+// dropClients takes clients out of the running core: at the full cap every one but the server's
+// probe, at the mesh cap the mesh's own.
+func (l *Loop) dropClients(ctx context.Context, scope string) error {
 	if l.Hot == nil {
 		return nil
 	}
@@ -115,6 +163,9 @@ func (l *Loop) dropClients(ctx context.Context) error {
 	remove := make([]string, 0, len(live))
 	for _, user := range live {
 		if user.Email == probeEmail {
+			continue
+		}
+		if scope == "mesh" && !isMeshEmail(user.Email) {
 			continue
 		}
 		remove = append(remove, user.Email)

@@ -139,8 +139,15 @@ type Snapshot struct {
 	// Limited is set when the budget ran out and proxying was stopped.
 	Limited   bool      `json:"limited,omitempty"`
 	LimitedAt time.Time `json:"limited_at,omitempty"`
+	// Scope names what tripped: "full" or "mesh". Empty while the node is not limited.
+	Scope string `json:"scope,omitempty"`
 	// Reason names the cap that stopped it, for the status line and the server's report.
 	Reason string `json:"reason,omitempty"`
+	// MeshRaw is the core's per-user total for the mesh's clients at the last sample, MeshUsed
+	// what the period counted of them, and MeshSeen separates "not sampled yet" from zero.
+	MeshRaw  uint64 `json:"mesh_raw,omitempty"`
+	MeshUsed uint64 `json:"mesh_used,omitempty"`
+	MeshSeen bool   `json:"mesh_seen,omitempty"`
 }
 
 // Observe folds a fresh reading into the snapshot. The first reading of a period only sets the
@@ -162,6 +169,18 @@ func delta(before, after uint64) uint64 {
 		return after
 	}
 	return after - before
+}
+
+// ObserveMesh folds the core's per-user total for the mesh into the snapshot. The counters live
+// in the core and reset when it restarts, so a total below the last one is a new baseline and
+// not negative traffic.
+func (s *Snapshot) ObserveMesh(total uint64) {
+	if !s.MeshSeen {
+		s.MeshRaw, s.MeshSeen = total, true
+		return
+	}
+	s.MeshUsed += delta(s.MeshRaw, total)
+	s.MeshRaw = total
 }
 
 // Estimate is what the period would show with a reading taken now, without writing anything. It is

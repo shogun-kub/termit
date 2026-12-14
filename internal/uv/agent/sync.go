@@ -149,9 +149,14 @@ type Applier struct {
 	Unit string
 	// Hot, when set, applies the client diff to the running core without restarting it.
 	Hot HotUsers
-	// Limited is the meter's verdict: the budget is spent, so the node serves nobody but the
-	// server's probe. It comes from the node's own state, not from the answer.
+	// Limited is the meter's verdict and Scope what tripped it. At the full cap the node serves
+	// nobody but the server's probe; at the mesh cap it keeps the owner's own devices and drops the
+	// mesh's clients. Both come from the node's own state, not from the answer.
 	Limited bool
+	Scope   string
+	// UserStats turns on the core's per-user counters, which the meter needs to tell the mesh's
+	// bytes from the owner's own devices. It is on whenever a traffic budget is configured.
+	UserStats bool
 	// Canary, when set, proves the new client set carries traffic before Apply reports success.
 	Canary CanaryCheck
 	// Warp is the egress the generated config must keep. The daily reconcile regenerates the whole
@@ -187,10 +192,19 @@ type Result struct {
 func (a Applier) desired(answer proto.SyncResponse, local []state.LocalUser) map[string]string {
 	if a.Limited {
 		// A node at its cap serves only the server's probe: the check keeps proving it reachable
-		// while every other client is out of rotation.
+		// while every other client is out of rotation. At the mesh cap the owner's own devices stay:
+		// their share of the plan is what the floor leaves them.
 		desired := map[string]string{}
 		if answer.Self.ProbeUUID != "" {
 			desired[answer.Self.ProbeUUID] = probeEmail
+		}
+		if a.Scope == "mesh" {
+			if a.SelfUUID != "" {
+				desired[a.SelfUUID] = a.SelfEmail
+			}
+			for _, user := range local {
+				desired[user.ID] = localEmail(user)
+			}
 		}
 		return desired
 	}
@@ -217,6 +231,7 @@ func (a Applier) spec(answer proto.SyncResponse, local []state.LocalUser) (xray.
 	spec.Path = a.Path
 	spec.Warp = a.Warp
 	spec.BlockBitTorrent = a.BlockBitTorrent
+	spec.UserStats = a.UserStats
 	spec.Hysteria = a.Hysteria
 	desired := a.desired(answer, local)
 	ids := make([]string, 0, len(desired))

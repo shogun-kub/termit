@@ -45,6 +45,55 @@ type XrayAPI struct {
 	Runner  Runner
 }
 
+// UserTraffic sums the core's per-user counters by email, uplink plus downlink since the core
+// started. A node with a traffic budget needs them to tell the mesh's bytes from its owner's own
+// devices, and only the core knows which user is which.
+func (a XrayAPI) UserTraffic(ctx context.Context) (map[string]uint64, error) {
+	if a.Binary == "" || a.Runner == nil {
+		return nil, errors.New("agent: the core API is not configured")
+	}
+	out, err := a.Runner.Run(ctx, a.Binary, "api", "statsquery", "--server="+a.addr(),
+		"-pattern=user>>>")
+	if err != nil {
+		return nil, fmt.Errorf("agent: read the per-user counters: %w", err)
+	}
+	var answer struct {
+		Stat []struct {
+			Name  string `json:"name"`
+			Value string `json:"value"`
+		} `json:"stat"`
+	}
+	if err := json.Unmarshal(out, &answer); err != nil {
+		return nil, fmt.Errorf("agent: the core did not answer with counters: %w", err)
+	}
+	counters := make(map[string]uint64, len(answer.Stat)/2)
+	for _, stat := range answer.Stat {
+		email, ok := userEmailFromStat(stat.Name)
+		if !ok {
+			continue
+		}
+		value, err := strconv.ParseUint(stat.Value, 10, 64)
+		if err != nil {
+			continue
+		}
+		counters[email] += value
+	}
+	return counters, nil
+}
+
+// userEmailFromStat reads the email out of "user>>>email>>>traffic>>>uplink", which is the only
+// shape a per-user counter has.
+func userEmailFromStat(name string) (string, bool) {
+	parts := strings.Split(name, ">>>")
+	if len(parts) != 4 || parts[0] != "user" || parts[2] != "traffic" {
+		return "", false
+	}
+	if parts[3] != "uplink" && parts[3] != "downlink" {
+		return "", false
+	}
+	return parts[1], true
+}
+
 // Users reads the running client set. An error means the API is not reachable, which is the signal to
 // fall back to a validated restart rather than a verdict about the node.
 func (a XrayAPI) Users(ctx context.Context) ([]LiveUser, error) {
