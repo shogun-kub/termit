@@ -68,21 +68,6 @@ func (h *Handler) sync(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// The budget is the node's own account, and only the home keeps it: it is the row every peer
-	// filter here reads, and the entry that carries it to a replica. A replica storing it itself
-	// would be a second authority.
-	if req.Traffic != nil {
-		record := store.TrafficRecord{
-			Used: req.Traffic.Used, Cap: req.Traffic.Cap,
-			MeshUsed: req.Traffic.MeshUsed, MeshCap: req.Traffic.MeshCap,
-			PeriodEnd: req.Traffic.PeriodEnd, Limited: req.Traffic.Limited,
-			Scope: req.Traffic.Scope, Reason: req.Traffic.Reason, At: now,
-		}
-		if err := h.opts.Store.SaveTraffic(r.Context(), node.ID, record); err != nil {
-			h.opts.Logger.Warn("sync: remember the traffic report", "uv", node.ID, "err", err)
-		}
-	}
-
 	h.recordReport(r.Context(), node, req, sourceIP(r), r.Header.Get(proto.HeaderCertSHA256), now)
 
 	response, err := h.desiredState(r.Context(), node, now)
@@ -189,6 +174,20 @@ func (h *Handler) recordReport(ctx context.Context, node store.UV, req proto.Syn
 	now time.Time) {
 	if err := h.opts.Store.TouchUV(ctx, node.ID, ip, strings.TrimSpace(req.AgentVersion), now); err != nil {
 		h.opts.Logger.Error("sync: touch node", "uv", node.ID, "err", err)
+	}
+	// The budget is the node's own account, and only the home keeps it: it is the row every peer filter
+	// here reads, and the entry that carries it to a replica. It is written here rather than at the entry
+	// points, so a report a replica forwarded lands exactly like a direct sync.
+	if req.Traffic != nil {
+		record := store.TrafficRecord{
+			Used: req.Traffic.Used, Cap: req.Traffic.Cap,
+			MeshUsed: req.Traffic.MeshUsed, MeshCap: req.Traffic.MeshCap,
+			PeriodEnd: req.Traffic.PeriodEnd, Limited: req.Traffic.Limited,
+			Scope: req.Traffic.Scope, Reason: req.Traffic.Reason, At: now,
+		}
+		if err := h.opts.Store.SaveTraffic(ctx, node.ID, record); err != nil {
+			h.opts.Logger.Warn("sync: remember the traffic report", "uv", node.ID, "err", err)
+		}
 	}
 	// What the node serves decides what the subscription can render for it. A kind this server does not
 	// know is dropped rather than refused: a newer node must still be usable, and a link this server
