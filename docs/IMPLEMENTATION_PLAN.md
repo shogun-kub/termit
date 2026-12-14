@@ -2790,10 +2790,10 @@ carries; `traffic.mesh_cap` counts what the mesh pulls through the node — inte
 per-user Xray counters of the clients that arrived through sync, the first two rows of the table below.
 The node's own devices (`termit-uv device add`, `local_users` in the state) share the inbound but are
 not mesh users, and their bytes count against the full cap only. The mesh cap may not be set below
-half the full cap, nor above it, and the loader and `init` refuse either: an operator who advertises a
-node into the mesh and reserves most of the plan for their own devices is freeloading on everybody
-else's exits, and half the plan is the floor that makes a peer's contribution mean something. Equal
-caps are the default, a node that gives the mesh everything it can.
+half the full cap, nor above it — a hard rule, not a setting — and the loader and `init` refuse
+either. An operator who advertises a node into the mesh and reserves most of the plan for their own
+devices is freeloading on everybody else's exits, and half the plan is the floor that makes a peer's
+contribution mean something. Equal caps are the default, a node that gives the mesh everything it can.
 
 The caps enforce differently, and that is the reason for having two. When the mesh cap trips, the mesh
 users are taken out of the running inbound — a hot update, the path a peer removal already takes — and
@@ -2823,13 +2823,13 @@ was the mesh rather than their own downloads.
 
 The awkward parts, which are the actual work:
 
-- **Period.** Billing months start on the provider's day, not the first: a day-of-month plus the resident
-  time zone, with a manual reset. A rolling 30-day window needs daily buckets; a calendar month needs one
-  counter and a start date.
+- **Period.** Decided 2026-12-14: the calendar month, with a start day-of-month and the resident time zone,
+  plus a manual reset — one counter and a start date, not thirty daily buckets. The rolling window is not
+  built.
 - **Headroom.** A cap at 100% leaves nothing for the agent, ACME or the owner's SSH, and those are
-  exactly what must never be cut. Stop proxying at a configured reserve below the limit; direct traffic
-  and the decoy stay up. The reserve belongs to the full cap: the mesh cap is a plain number, because
-  direct bytes never count as mesh.
+  exactly what must never be cut. Stop proxying at a reserve below the limit; direct traffic and the decoy
+  stay up. Decided 2026-12-14: the reserve is a configuration value in bytes, 5 GiB by default, and it
+  belongs to the full cap — the mesh cap is a plain number, because direct bytes never count as mesh.
 - **Enforcement and state.** Peers must stop being handed the node, but the node must not look "failed".
   The honest shape is a new self-reported state (`limited`) — out of peers' configs like `blocked`, and
   automatically `active` when the period resets, unlike `blocked`, which needs an unblock. The two caps

@@ -364,6 +364,9 @@ and no higher, and when it trips the mesh users stop while the owner's devices k
 full cap stops everyone. The floor stops a node from taking a mesh's exits while reserving most of its
 own plan for its owner. Expiry and billing stay out, and this is a quota with a period, not per-second
 rate limiting.
+**Numbers, 2026-12-14:** the period is the calendar month with a start date and the resident time zone;
+the reserve under the full cap is a configuration value in bytes, 5 GiB by default; the half-of-full
+floor is a hard rule, not a setting.
 
 **Q9.2** Notifications to the UV owner on state change (blocked/unblocked/unavailable): email,
 Telegram bot, or just `termit-uv status`?
