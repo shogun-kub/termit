@@ -80,12 +80,18 @@ func (a *application) runSync(args []string) int {
 		remote.Transports = proto.NodeTransports(true)
 	}
 	remote.Egress = egressWant(cfg)
-	answer, err := remote.Fetch(ctx, st.Credentials.AgentKey, proto.SyncRequest{AgentVersion: version.Agent("termit-uv")})
+	answer, err := remote.Fetch(ctx, st.Credentials.AgentKey, proto.SyncRequest{
+		AgentVersion: version.Agent("termit-uv"),
+		Traffic:      agent.TrafficRequest(cfg.Traffic, st),
+	})
 	if err != nil {
 		fmt.Fprintf(stderr, "termit-uv sync: %v\n", err)
 		return exitFailure
 	}
 
+	// The answer says whether this server reads a budget report; remembering it here is what makes
+	// the next sync carry one, manually or from the timer.
+	st.ServerTrafficReports = answer.TrafficReports
 	if answer.ReadOnly {
 		// A replica answered with the last state the home published: applying it keeps the node serving,
 		// and saying so keeps an operator from reading "in sync" as "the home is fine".

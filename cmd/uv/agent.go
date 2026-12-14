@@ -102,8 +102,7 @@ func (a *application) newLoop(cfg *config.Config) *agent.Loop {
 				return agent.Result{}, err
 			}
 			applier.UserStats = cfg.Traffic != nil
-			applier.Limited = st.Traffic != nil && st.Traffic.Limited
-			if applier.Limited {
+			if applier.Limited = cfg.Traffic != nil && st.Traffic != nil && st.Traffic.Limited; applier.Limited {
 				applier.Scope = st.Traffic.Scope
 			}
 			result, err := applier.Apply(ctx, answer, st.LocalUsers)

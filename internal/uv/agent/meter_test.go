@@ -54,8 +54,9 @@ func newMeterFixture(t *testing.T) *meterFixture {
 	return f
 }
 
-// The first sample is the baseline and nothing is enforced; once the reserve is crossed the node is
-// limited, the state says so and every client but the probe is dropped at once.
+// The first sample is the baseline: nothing is enforced, but it does ask for a reconcile, because that is
+// what writes the per-user counters into a config made before the budget existed. Once the reserve is
+// crossed the node is limited, the state says so and every client but the probe is dropped at once.
 func TestMeterStepLimitsAtTheReserve(t *testing.T) {
 	t.Parallel()
 	f := newMeterFixture(t)
@@ -64,8 +65,8 @@ func TestMeterStepLimitsAtTheReserve(t *testing.T) {
 	if err != nil {
 		t.Fatalf("first sample: %v", err)
 	}
-	if reconcile {
-		t.Fatal("the baseline asked for a reconcile")
+	if !reconcile {
+		t.Fatal("the first sample did not ask for a reconcile")
 	}
 	if len(f.hot.removes) != 0 {
 		t.Fatalf("the first sample dropped clients: %v", f.hot.removes)

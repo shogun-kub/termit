@@ -411,14 +411,15 @@ func (a Applier) Apply(ctx context.Context, answer proto.SyncResponse, local []s
 		}
 	}
 
-	if a.Canary != nil {
+	canary := a.canaryFor(answer)
+	if canary != nil {
 		result.CanaryRan = true
-		if err := a.Canary.Check(ctx); err != nil {
+		if err := canary.Check(ctx); err != nil {
 			// A hot apply can leave a handler in a state only a restart repairs. The file already
 			// describes the intended set, so one restart is the cheap fix before a rollback.
 			if hot && a.Runner != nil && a.Unit != "" {
 				if restartErr := a.restart(ctx); restartErr == nil {
-					if again := a.Canary.Check(ctx); again == nil {
+					if again := canary.Check(ctx); again == nil {
 						return result, nil
 					}
 				}
@@ -428,6 +429,21 @@ func (a Applier) Apply(ctx context.Context, answer proto.SyncResponse, local []s
 		}
 	}
 	return result, nil
+}
+
+// canaryFor picks the credential the check dials with: the owner's, or the server's probe when the
+// full cap left the owner out of the set. A check that cannot use a credential the node serves would
+// fail on a correct configuration and roll the limit back.
+func (a Applier) canaryFor(answer proto.SyncResponse) CanaryCheck {
+	if a.Canary == nil {
+		return nil
+	}
+	if a.Limited && a.Scope == "full" && answer.Self.ProbeUUID != "" {
+		if swap, ok := a.Canary.(canaryWithCredential); ok {
+			return swap.WithUUID(answer.Self.ProbeUUID)
+		}
+	}
+	return a.Canary
 }
 
 // applyHot reconciles the running core through its API and proves the result from the core's own

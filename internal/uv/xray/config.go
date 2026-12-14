@@ -553,6 +553,9 @@ func Generate(spec Spec) ([]byte, error) {
 	if spec.UserStats {
 		config.Stats = &statsConfig{}
 		config.Policy = &policy{System: statsPolicy{StatsUserUplink: true, StatsUserDownlink: true}}
+		// The counters are queryable only through the API's own service; without it the agent would write
+		// stats into the config and then be told, by the core, that the service it asks for does not exist.
+		config.API.Services = append(config.API.Services, "StatsService")
 	}
 
 	data, err := json.MarshalIndent(config, "", "  ")

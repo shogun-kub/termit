@@ -29,9 +29,13 @@ func TestUserStatsAreOptIn(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Generate with stats: %v", err)
 	}
-	for _, want := range []string{`"stats": {}`, `"statsUserUplink": true`, `"statsUserDownlink": true`} {
+	for _, want := range []string{`"stats": {}`, `"statsUserUplink": true`, `"statsUserDownlink": true`,
+		`"StatsService"`} {
 		if !strings.Contains(string(body), want) {
 			t.Errorf("the document does not carry %s:\n%s", want, body)
 		}
+	}
+	if strings.Contains(string(plain), `"StatsService"`) {
+		t.Fatal("a node without a budget exposes the stats service")
 	}
 }

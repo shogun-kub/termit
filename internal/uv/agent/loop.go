@@ -126,6 +126,9 @@ type Loop struct {
 
 	// Traffic is the byte budget. Nil means no meter: no sampling, and the loop keeps its schedule.
 	Traffic *config.Traffic
+	// meterFirst is set while the meter has not sampled in this process yet: its first tick asks
+	// for a reconcile, which is what writes the per-user counters into the core's config.
+	meterFirst bool
 	// Hot is the running core's client set. The meter drops every client but the server's probe
 	// the moment the cap is spent, without waiting for a cycle to rewrite the file.
 	Hot HotUsers
@@ -309,15 +312,7 @@ func (l *Loop) cycle(ctx context.Context) (CycleReport, error) {
 	// The budget travels only to a server that said it reads it: the server's decoder refuses
 	// keys it does not know, and a node must not break its own sync over a field the server has
 	// not learned yet.
-	if st.ServerTrafficReports {
-		// A node without a budget says so with an empty report instead of saying nothing: the
-		// server has to be able to clear a limit an operator removed, and silence cannot.
-		if report := l.trafficReport(st.Traffic); report != nil {
-			request.Traffic = report
-		} else {
-			request.Traffic = &proto.TrafficReport{}
-		}
-	}
+	request.Traffic = TrafficRequest(l.Traffic, st)
 	// The pin is read afresh every cycle: the renewal timer may have replaced the certificate since
 	// the last one, and a server still pinning the previous leaf would fail the next check.
 	remote := l.Remote

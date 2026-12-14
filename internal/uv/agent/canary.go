@@ -44,6 +44,18 @@ type Canary struct {
 	Dial func(ctx context.Context, network, addr string) (net.Conn, error)
 }
 
+// canaryWithCredential is the seam Apply uses to run the check with another credential: at the
+// full cap the owner's is not in the client set any more.
+type canaryWithCredential interface {
+	WithUUID(uuid string) CanaryCheck
+}
+
+// WithUUID is the same canary dialling with another credential.
+func (c Canary) WithUUID(uuid string) CanaryCheck {
+	c.UUID = uuid
+	return c
+}
+
 // Check runs the canary and reports the first thing that did not work.
 func (c Canary) Check(ctx context.Context) error {
 	if c.Binary == "" {

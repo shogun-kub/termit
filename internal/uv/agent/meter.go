@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/shogun-kub/termit/internal/proto"
+	"github.com/shogun-kub/termit/internal/uv/config"
 	"github.com/shogun-kub/termit/internal/uv/state"
 	"github.com/shogun-kub/termit/internal/uv/traffic"
 )
@@ -69,6 +70,11 @@ func (l *Loop) MeterStep(ctx context.Context) (bool, error) {
 		return false, err
 	}
 
+	// The per-user counters the mesh cap needs come from the core config, which only a reconcile
+	// writes; a budget added to the file since the last sync would otherwise never reach it. The
+	// first sample of a process, and the first with a snapshot at all, ask for one.
+	firstSample := l.meterFirst || st.Traffic == nil
+	l.meterFirst = false
 	wasLimited := false
 	switch {
 	case st.Traffic == nil:
@@ -132,20 +138,33 @@ func (l *Loop) MeterStep(ctx context.Context) (bool, error) {
 	if err := st.Save(l.StatePath); err != nil {
 		return reconcile, err
 	}
-	return reconcile, nil
+	return reconcile || firstSample, nil
+}
+
+// TrafficRequest is what a node tells the server about its budget, or nil when the server's last
+// answer did not say it reads the field. A node without a budget sends an empty report: the server
+// has to be able to clear a limit an operator removed, and silence cannot.
+func TrafficRequest(cfg *config.Traffic, st *state.State) *proto.TrafficReport {
+	if st == nil || !st.ServerTrafficReports {
+		return nil
+	}
+	if report := trafficReport(cfg, st.Traffic); report != nil {
+		return report
+	}
+	return &proto.TrafficReport{}
 }
 
 // trafficReport is the wire projection of the meter: the numbers and the verdict, without the
 // sampling arithmetic. The server stores it and keeps a limited node out of peer sets.
-func (l *Loop) trafficReport(snap *traffic.Snapshot) *proto.TrafficReport {
-	if l.Traffic == nil || snap == nil {
+func trafficReport(cfg *config.Traffic, snap *traffic.Snapshot) *proto.TrafficReport {
+	if cfg == nil || snap == nil {
 		return nil
 	}
 	return &proto.TrafficReport{
-		Used:      snap.Used.Total(l.Traffic.DirectionOrDefault()),
-		Cap:       uint64(l.Traffic.Cap),
+		Used:      snap.Used.Total(cfg.DirectionOrDefault()),
+		Cap:       uint64(cfg.Cap),
 		MeshUsed:  snap.MeshUsed,
-		MeshCap:   uint64(l.Traffic.MeshCapOrDefault()),
+		MeshCap:   uint64(cfg.MeshCapOrDefault()),
 		PeriodEnd: traffic.PeriodEnd(snap.PeriodStart, time.Local),
 		Limited:   snap.Limited,
 		Scope:     snap.Scope,
@@ -225,6 +244,9 @@ func (l *Loop) meterLoop(ctx context.Context) {
 func (l *Loop) runMetered(ctx context.Context) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	// The first tick reconciles, so a core config written before the budget existed picks up the
+	// per-user counters without waiting for the next sync.
+	l.meterFirst = true
 	var wg sync.WaitGroup
 	wg.Add(1)
 	go func() {

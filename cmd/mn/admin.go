@@ -576,7 +576,7 @@ func runUVShow(args []string, stdout, stderr io.Writer) int {
 	}
 	fmt.Fprintf(stdout, "ip:      %s\n", result.Node.LastRequestIP)
 	fmt.Fprintf(stdout, "agent:   %s\n", result.Node.AgentVersion)
-	if result.Node.Traffic != nil {
+	if result.Node.Traffic != nil && result.Node.Traffic.Cap > 0 {
 		fmt.Fprintf(stdout, "traffic: %s\n", trafficLine(*result.Node.Traffic))
 	}
 	fmt.Fprintf(stdout, "epoch:   %d\n", result.Node.CredentialEpoch)
