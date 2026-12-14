@@ -705,6 +705,7 @@ func deleteUVRows(ctx context.Context, tx *sql.Tx, id string) error {
 		`DELETE FROM uv_event WHERE uv_id = ?`,
 		`DELETE FROM "check" WHERE uv_id = ?`,
 		`DELETE FROM uv_transport WHERE uv_id = ?`,
+		`DELETE FROM uv_traffic WHERE uv_id = ?`,
 		`DELETE FROM mesh_report WHERE uv_id = ?`,
 		`DELETE FROM uv WHERE id = ?`,
 	} {

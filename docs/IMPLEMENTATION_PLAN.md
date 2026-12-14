@@ -2868,8 +2868,10 @@ sends one from its next cycle: the numbers, the period's end and the verdict. Th
 report in `uv_traffic` (schema 12) and leaves a node that reported a spent budget out of every peer set
 and every subscription until the node itself reports otherwise — a node whose budget the operator
 removed sends an empty report, so a stale limit cannot outlive its cause. `termit-mn uv show` prints
-the numbers. Three things remain: the guide, the lab run, and replication — the traffic table is not
-in the snapshot a replica pulls, so a replica's peer sets still include a limited node.
+the numbers. The report replicates like the rest of the registry: a `traffic` journal entry rides
+in the same transaction as the row, a snapshot carries the reports of the nodes the origin homes,
+and a node that leaves takes its report with it — a replica filters its peer sets the same way the
+home does. Two things remain: the guide and the lab run.
 
 #### 5.2.3 The MN and a node on one machine
 

@@ -30,6 +30,10 @@ const (
 	// written after every configured peer has acknowledged the number (§5.2.1), because a bump during a
 	// partition re-keys half the mesh into a state no node can detect from the inside.
 	EventEpoch = "epoch"
+	// EventTraffic carries one node's byte budget as it reported it. It is its own kind rather
+	// than a field of EventNode because a report changes no property of the registration: only
+	// the peer filter reads it, and only one state in it.
+	EventTraffic = "traffic"
 )
 
 // Journal errors. The caller decides what to do with each: a gap means "take a snapshot", a conflict is
@@ -90,6 +94,13 @@ type nodeRemoved struct {
 	ID string `json:"id"`
 }
 
+// trafficEvent is the payload of EventTraffic: one node's budget as it reported it. A node that
+// removed its budget sends an empty record, so a limit cannot outlive its cause here either.
+type trafficEvent struct {
+	ID     string        `json:"id"`
+	Record TrafficRecord `json:"record"`
+}
+
 // epochEvent is the payload of EventEpoch: the pair-credential epoch the whole mesh moves to. It is one
 // entry rather than one per node, because a rotation is one decision — and applying it is one statement.
 type epochEvent struct {
@@ -107,6 +118,9 @@ type Snapshot struct {
 	// Renderings are the TLS profile's renderings per node. Absent means the default, which is what
 	// a peer running a build from before the field sends.
 	Renderings map[string][]string `json:"renderings,omitempty"`
+	// Traffic is each node's last byte-budget report. Absent means none was ever sent, which is
+	// what every node without a budget looks like.
+	Traffic map[string]TrafficRecord `json:"traffic,omitempty"`
 }
 
 // MeshID is this server's identity in the journal: minted once, kept in settings. The domain cannot
@@ -636,13 +650,17 @@ func (s *Store) Snapshot(ctx context.Context) (Snapshot, error) {
 			keptRenderings[node.ID] = served
 		}
 	}
+	traffic, err := s.trafficOfHomed(ctx, mnID)
+	if err != nil {
+		return Snapshot{}, err
+	}
 	var seq int64
 	if err := s.db.QueryRowContext(ctx,
 		`SELECT COALESCE(MAX(seq), 0) FROM replication_event WHERE mn_id = ?`, mnID).Scan(&seq); err != nil {
 		return Snapshot{}, fmt.Errorf("store: read the journal tail: %w", err)
 	}
 	return Snapshot{SchemaVersion: SchemaVersion, MNID: mnID, Seq: seq, Nodes: nodes,
-		Transports: transports, Renderings: keptRenderings}, nil
+		Transports: transports, Renderings: keptRenderings, Traffic: traffic}, nil
 }
 
 // ApplySnapshot replaces what this server holds of the origin's nodes. Rows this server homes are never
@@ -675,6 +693,10 @@ func (s *Store) ApplySnapshot(ctx context.Context, snap Snapshot) error {
 		snap.MNID); err != nil {
 		return fmt.Errorf("store: clear the origin's transports: %w", err)
 	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM uv_traffic WHERE uv_id IN (SELECT id FROM uv WHERE home_mn = ?)`,
+		snap.MNID); err != nil {
+		return fmt.Errorf("store: clear the origin's traffic reports: %w", err)
+	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM uv WHERE home_mn = ?`, snap.MNID); err != nil {
 		return fmt.Errorf("store: clear the origin's nodes: %w", err)
 	}
@@ -694,6 +716,11 @@ func (s *Store) ApplySnapshot(ctx context.Context, snap Snapshot) error {
 		}
 		if err := putReplicatedTransports(ctx, tx, node.ID, snap.Transports[node.ID], snap.Renderings[node.ID]); err != nil {
 			return err
+		}
+		if record, ok := snap.Traffic[node.ID]; ok {
+			if err := writeReplicatedTraffic(ctx, tx, node.ID, record); err != nil {
+				return err
+			}
 		}
 	}
 	if err := setCursor(ctx, tx, snap.MNID, snap.Seq); err != nil {
@@ -732,6 +759,15 @@ func applyEvent(ctx context.Context, tx *sql.Tx, event ReplicationEvent) error {
 			return fmt.Errorf("decode the removal: %w", err)
 		}
 		return removeReplicatedNode(ctx, tx, body.ID, event.MNID)
+	case EventTraffic:
+		var body trafficEvent
+		if err := json.Unmarshal(event.Payload, &body); err != nil {
+			return fmt.Errorf("decode the traffic report: %w", err)
+		}
+		if err := applyReplicatedTraffic(ctx, tx, body, event.MNID); err != nil {
+			return err
+		}
+		return nil
 	case EventEpoch:
 		var body epochEvent
 		if err := json.Unmarshal(event.Payload, &body); err != nil {
@@ -819,6 +855,9 @@ func removeReplicatedNode(ctx context.Context, tx *sql.Tx, id, origin string) er
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM uv_transport WHERE uv_id = ?`, id); err != nil {
 		return fmt.Errorf("store: remove the transports of %s: %w", id, err)
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM uv_traffic WHERE uv_id = ?`, id); err != nil {
+		return fmt.Errorf("store: remove the traffic report of %s: %w", id, err)
 	}
 	res, err := tx.ExecContext(ctx, `DELETE FROM uv WHERE id = ? AND home_mn = ?`, id, origin)
 	if err != nil {
@@ -981,7 +1020,7 @@ func setCursor(ctx context.Context, tx *sql.Tx, mnID string, seq int64) error {
 
 func knownKind(kind string) bool {
 	switch kind {
-	case EventNode, EventNodeRemoved, EventEpoch:
+	case EventNode, EventNodeRemoved, EventEpoch, EventTraffic:
 		return true
 	}
 	return false

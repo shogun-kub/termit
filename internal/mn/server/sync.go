@@ -43,20 +43,6 @@ func (h *Handler) sync(w http.ResponseWriter, r *http.Request) {
 	}
 
 	now := h.opts.Now().UTC()
-	// The budget is the node's own account; the server only remembers it. A write here would
-	// be authority the node does not have over anyone else, but its own row is where the peer
-	// filter reads it from.
-	if req.Traffic != nil {
-		record := store.TrafficRecord{
-			Used: req.Traffic.Used, Cap: req.Traffic.Cap,
-			MeshUsed: req.Traffic.MeshUsed, MeshCap: req.Traffic.MeshCap,
-			PeriodEnd: req.Traffic.PeriodEnd, Limited: req.Traffic.Limited,
-			Scope: req.Traffic.Scope, Reason: req.Traffic.Reason, At: now,
-		}
-		if err := h.opts.Store.SaveTraffic(r.Context(), node.ID, record); err != nil {
-			h.opts.Logger.Warn("sync: remember the traffic report", "uv", node.ID, "err", err)
-		}
-	}
 	own, mnID, err := h.homesNode(r.Context(), node)
 	if err != nil {
 		h.opts.Logger.Error("sync: read this server's identity", "err", err)
@@ -80,6 +66,21 @@ func (h *Handler) sync(w http.ResponseWriter, r *http.Request) {
 		outcome = metrics.ResultOK
 		writeJSON(w, http.StatusOK, response)
 		return
+	}
+
+	// The budget is the node's own account, and only the home keeps it: it is the row every peer
+	// filter here reads, and the entry that carries it to a replica. A replica storing it itself
+	// would be a second authority.
+	if req.Traffic != nil {
+		record := store.TrafficRecord{
+			Used: req.Traffic.Used, Cap: req.Traffic.Cap,
+			MeshUsed: req.Traffic.MeshUsed, MeshCap: req.Traffic.MeshCap,
+			PeriodEnd: req.Traffic.PeriodEnd, Limited: req.Traffic.Limited,
+			Scope: req.Traffic.Scope, Reason: req.Traffic.Reason, At: now,
+		}
+		if err := h.opts.Store.SaveTraffic(r.Context(), node.ID, record); err != nil {
+			h.opts.Logger.Warn("sync: remember the traffic report", "uv", node.ID, "err", err)
+		}
 	}
 
 	h.recordReport(r.Context(), node, req, sourceIP(r), r.Header.Get(proto.HeaderCertSHA256), now)
