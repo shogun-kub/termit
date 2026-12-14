@@ -79,7 +79,7 @@ func (a *application) newLoop(cfg *config.Config) *agent.Loop {
 		remote.Transports = proto.NodeTransports(true)
 	}
 	remote.Egress = egressWant(cfg)
-	return &agent.Loop{
+	loop := &agent.Loop{
 		Remote:    remote,
 		Logger:    slog.Default(),
 		StatePath: cfg.Paths.StatePath(),
@@ -101,6 +101,7 @@ func (a *application) newLoop(cfg *config.Config) *agent.Loop {
 			if err != nil {
 				return agent.Result{}, err
 			}
+			applier.Limited = st.Traffic != nil && st.Traffic.Limited
 			result, err := applier.Apply(ctx, answer, st.LocalUsers)
 			if err != nil {
 				return result, err
@@ -109,14 +110,22 @@ func (a *application) newLoop(cfg *config.Config) *agent.Loop {
 			// restart of that unit alone. It runs after the core, because its traffic enters the core.
 			if cfg.Hysteria != nil {
 				uuids := make([]string, 0, len(answer.Peers)+len(st.LocalUsers)+1)
-				if answer.Self.ProbeUUID != "" {
-					uuids = append(uuids, answer.Self.ProbeUUID)
-				}
-				for _, user := range st.LocalUsers {
-					uuids = append(uuids, user.ID)
-				}
-				for _, peer := range agent.PeersFrom(answer) {
-					uuids = append(uuids, peer.UUID)
+				if applier.Limited {
+					// The QUIC transport carries the same set as the core; a spent budget leaves it
+					// with the prober alone, for the same reason.
+					if answer.Self.ProbeUUID != "" {
+						uuids = append(uuids, answer.Self.ProbeUUID)
+					}
+				} else {
+					if answer.Self.ProbeUUID != "" {
+						uuids = append(uuids, answer.Self.ProbeUUID)
+					}
+					for _, user := range st.LocalUsers {
+						uuids = append(uuids, user.ID)
+					}
+					for _, peer := range agent.PeersFrom(answer) {
+						uuids = append(uuids, peer.UUID)
+					}
 				}
 				transport := agent.Transport{
 					ConfigPath: cfg.Paths.HysteriaConfig,
@@ -136,6 +145,13 @@ func (a *application) newLoop(cfg *config.Config) *agent.Loop {
 			return a.refreshOptions(cfg)
 		},
 	}
+	// The meter reads the budget from the configuration and applies it locally; the core API it
+	// drops clients through is the same one the applier uses.
+	loop.Traffic = cfg.Traffic
+	if st, err := state.LoadInstalled(cfg.Paths.StatePath()); err == nil {
+		loop.Hot = a.hotAPI(cfg, st)
+	}
+	return loop
 }
 
 // warpProbe performs the end-to-end WARP check: a fetch that reports what Cloudflare sees. The two
@@ -180,21 +196,15 @@ func (a *application) applier(cfg *config.Config, st *state.State) (agent.Applie
 		return agent.Applier{}, err
 	}
 	return agent.Applier{
-		Binary:     binary,
-		ConfigPath: cfg.Paths.XrayConfig,
-		Path:       path,
-		SelfUUID:   st.Identity.SelfUUID,
-		SelfEmail:  "owner",
-		Runner:     execRunner{},
-		Owner:      "root:termit",
-		Unit:       service.XrayUnitName,
-		Hot: agent.XrayAPI{
-			Binary:  binary,
-			Addr:    xray.DefaultListen + ":" + strconv.Itoa(xray.DefaultAPIPort),
-			Path:    path,
-			WorkDir: cfg.Paths.StateDir,
-			Runner:  execRunner{},
-		},
+		Binary:          binary,
+		ConfigPath:      cfg.Paths.XrayConfig,
+		Path:            path,
+		SelfUUID:        st.Identity.SelfUUID,
+		SelfEmail:       "owner",
+		Runner:          execRunner{},
+		Owner:           "root:termit",
+		Unit:            service.XrayUnitName,
+		Hot:             a.hotAPI(cfg, st),
 		Warp:            warpSpec,
 		BlockBitTorrent: cfg.Security.BitTorrentBlock,
 		Hysteria:        install.HysteriaHopFor(cfg),
@@ -208,6 +218,19 @@ func (a *application) applier(cfg *config.Config, st *state.State) (agent.Applie
 			WorkDir:   cfg.Paths.StateDir,
 		},
 	}, nil
+}
+
+// hotAPI is the running core's management API, which both the applier and the meter reach the
+// client set through.
+func (a *application) hotAPI(cfg *config.Config, st *state.State) agent.XrayAPI {
+	path := "/" + st.Identity.XHTTPPath + "/"
+	return agent.XrayAPI{
+		Binary:  cfg.Paths.XrayBinary(),
+		Addr:    xray.DefaultListen + ":" + strconv.Itoa(xray.DefaultAPIPort),
+		Path:    path,
+		WorkDir: cfg.Paths.StateDir,
+		Runner:  execRunner{},
+	}
 }
 
 // printCycle renders one loop iteration for `termit-uv agent --once`.

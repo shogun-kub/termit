@@ -149,6 +149,9 @@ type Applier struct {
 	Unit string
 	// Hot, when set, applies the client diff to the running core without restarting it.
 	Hot HotUsers
+	// Limited is the meter's verdict: the budget is spent, so the node serves nobody but the
+	// server's probe. It comes from the node's own state, not from the answer.
+	Limited bool
 	// Canary, when set, proves the new client set carries traffic before Apply reports success.
 	Canary CanaryCheck
 	// Warp is the egress the generated config must keep. The daily reconcile regenerates the whole
@@ -182,6 +185,15 @@ type Result struct {
 // desired is the client set the core must end up with: the owner, the local devices, the server's probe
 // credential and one pair credential per peer.
 func (a Applier) desired(answer proto.SyncResponse, local []state.LocalUser) map[string]string {
+	if a.Limited {
+		// A node at its cap serves only the server's probe: the check keeps proving it reachable
+		// while every other client is out of rotation.
+		desired := map[string]string{}
+		if answer.Self.ProbeUUID != "" {
+			desired[answer.Self.ProbeUUID] = probeEmail
+		}
+		return desired
+	}
 	desired := map[string]string{a.SelfUUID: a.SelfEmail}
 	for _, user := range local {
 		desired[user.ID] = localEmail(user)
@@ -189,7 +201,7 @@ func (a Applier) desired(answer proto.SyncResponse, local []state.LocalUser) map
 	// The probe credential is the server's own key to this node: it must keep working or the node
 	// drops out of the mesh at its next check.
 	if answer.Self.ProbeUUID != "" {
-		desired[answer.Self.ProbeUUID] = "probe@termit"
+		desired[answer.Self.ProbeUUID] = probeEmail
 	}
 	for _, peer := range answer.Peers {
 		desired[peer.UUID] = "peer-" + peer.ID + "@termit"

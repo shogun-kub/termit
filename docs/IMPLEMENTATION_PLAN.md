@@ -2851,6 +2851,15 @@ a mesh cap below half the full cap, or above it, is refused with the reason; `te
 both numbers, the period and the group that is stopped. This is a quota, not per-second rate limiting
 (§3.4.12).
 
+**Built on `dev`, 2026-12-14.** The configuration block with its sizes, floor and reserve; the meter
+over `/sys/class/net` with its arithmetic persisted in the state file and its reset handling; the
+period clock over `period_start`; the traffic line in `termit-uv status`; and the full cap's
+enforcement — at the cap minus the reserve the meter drops every client but the server's probe from
+the running core and asks for a cycle, which rewrites the file with that probe alone, and the period
+rollover clears the limit and hands the clients back. The mesh cap is validated, defaulted and shown,
+and stops nobody yet: it needs the per-user counters, and the server has to learn the state — both
+are the next slices.
+
 #### 5.2.3 The MN and a node on one machine
 
 Today the two roles are two machines by design: the node's nginx owns `:80` and `:443`, while the MN has

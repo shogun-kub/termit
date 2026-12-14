@@ -9,7 +9,9 @@ import (
 	"time"
 
 	"github.com/shogun-kub/termit/internal/proto"
+	"github.com/shogun-kub/termit/internal/uv/config"
 	"github.com/shogun-kub/termit/internal/uv/state"
+	"github.com/shogun-kub/termit/internal/uv/traffic"
 	"github.com/shogun-kub/termit/internal/version"
 )
 
@@ -121,6 +123,14 @@ type Loop struct {
 	// saved: the owner's page uses it to list the mesh that was just reconciled. A failure is logged
 	// and never fails the cycle — the core is already correct, and a page is a convenience.
 	AfterSync func(ctx context.Context) error
+
+	// Traffic is the byte budget. Nil means no meter: no sampling, and the loop keeps its schedule.
+	Traffic *config.Traffic
+	// Hot is the running core's client set. The meter drops every client but the server's probe
+	// the moment the cap is spent, without waiting for a cycle to rewrite the file.
+	Hot HotUsers
+	// Reading samples the interface; nil means the kernel's counters.
+	Reading func(iface string) (traffic.Reading, error)
 }
 
 func (l *Loop) now() time.Time {
@@ -139,8 +149,17 @@ func (l *Loop) logger() *slog.Logger {
 
 // Run cycles until the context is cancelled. A failed cycle is logged and retried with backoff; it
 // never stops the loop and never changes the core. Between the cycles the loop wakes on the mesh poll
-// and reconciles early when the server reports a mesh it has not applied yet.
+// and reconciles early when the server reports a mesh it has not applied yet. A configured byte
+// budget is sampled beside the cycle, on its own ticker.
 func (l *Loop) Run(ctx context.Context) error {
+	if l.Traffic != nil {
+		return l.runMetered(ctx)
+	}
+	return l.runCycles(ctx)
+}
+
+// runCycles is the schedule on its own.
+func (l *Loop) runCycles(ctx context.Context) error {
 	for {
 		if !l.sleep(ctx, l.untilNext(ctx)) {
 			return ctx.Err()
