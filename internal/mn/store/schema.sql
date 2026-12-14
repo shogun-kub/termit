@@ -42,6 +42,23 @@ CREATE TABLE IF NOT EXISTS uv (
     egress_at       TEXT
 );
 
+-- uv_traffic is the node's own account of its byte budget, one row per node that ever reported
+-- one. It lives beside uv rather than in it because the numbers are a report, not a property of
+-- the registration; the only column the server acts on is limited, which keeps a node out of
+-- every peer set and subscription until its period turns over.
+CREATE TABLE IF NOT EXISTS uv_traffic (
+    uv_id      TEXT PRIMARY KEY,
+    used       INTEGER NOT NULL DEFAULT 0,
+    cap        INTEGER NOT NULL DEFAULT 0,
+    mesh_used  INTEGER NOT NULL DEFAULT 0,
+    mesh_cap   INTEGER NOT NULL DEFAULT 0,
+    period_end TEXT,
+    limited    INTEGER NOT NULL DEFAULT 0,
+    scope      TEXT NOT NULL DEFAULT '',
+    reason     TEXT NOT NULL DEFAULT '',
+    at         TEXT NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS uv_state ON uv (state);
 CREATE INDEX IF NOT EXISTS uv_last_seen ON uv (last_seen_at);
 CREATE INDEX IF NOT EXISTS uv_next_check ON uv (next_check_at);

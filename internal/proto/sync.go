@@ -21,6 +21,27 @@ type SyncRequest struct {
 	// "direct". It is the intention, not the fact — the server measures the fact through the tunnel
 	// and flags the two apart, which is how a dead tunnel with fail-open shows up.
 	Egress string `json:"egress,omitempty"`
+	// Traffic is what the node's own meter says about its byte budget. It is sent only to a server
+	// that declared it reads the field (`traffic_reports` in the answer), because the server's
+	// decoder refuses keys it does not know and a node must not break its own sync over a budget
+	// the server has not learned to read yet.
+	Traffic *TrafficReport `json:"traffic,omitempty"`
+}
+
+// TrafficReport is the node's own account of its byte budget: the numbers it enforces locally
+// and the state they produced. The server stores it and keeps the node out of peer sets while
+// it is limited; it never decides a limit itself.
+type TrafficReport struct {
+	Used     uint64 `json:"used"`
+	Cap      uint64 `json:"cap"`
+	MeshUsed uint64 `json:"mesh_used,omitempty"`
+	MeshCap  uint64 `json:"mesh_cap,omitempty"`
+	// PeriodEnd is when the budget comes back.
+	PeriodEnd time.Time `json:"period_end,omitempty"`
+	// Limited is the node's verdict, and Scope says what tripped: "full" or "mesh".
+	Limited bool   `json:"limited,omitempty"`
+	Scope   string `json:"scope,omitempty"`
+	Reason  string `json:"reason,omitempty"`
 }
 
 // HeaderCertSHA256 carries the leaf certificate the node currently serves, lowercase hex, so the
@@ -76,6 +97,9 @@ type SyncResponse struct {
 	// version the mesh was proved against — never "latest", never a prerelease. Older servers omit it and
 	// older nodes ignore it: the field is additive in both directions.
 	ServerVersion string `json:"server_version,omitempty"`
+	// TrafficReports tells a node that this server reads the traffic field in its request; until
+	// an answer carries it, the node keeps the field to itself.
+	TrafficReports bool `json:"traffic_reports,omitempty"`
 	// MinAgentVersion is the oldest node build the server still supports, when its operator named one.
 	// It is a declaration, not a gate: the node reports that it is below it and keeps serving, because
 	// a refusal keyed on the server's word can strand a node that is working (docs/DESCRIPTION.md §8).

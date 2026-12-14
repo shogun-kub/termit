@@ -118,6 +118,13 @@ func (h *Handler) peers(r *http.Request, owner store.UV) ([]sub.Peer, error) {
 	if err != nil {
 		return nil, err
 	}
+	// A node that reported a spent budget carries nothing for this subscription until its
+	// period turns over; the link would answer nothing.
+	limited, err := h.opts.Store.TrafficLimited(r.Context())
+	if err != nil {
+		h.opts.Logger.Warn("subscription: reading limited nodes", "err", err)
+		limited = nil
+	}
 	out := make([]sub.Peer, 0, len(nodes))
 	// What each node serves decides which links it gets. A node that never reported anything is read as
 	// the TLS profile alone, which is what every node served before the report existed.
@@ -134,6 +141,9 @@ func (h *Handler) peers(r *http.Request, owner store.UV) ([]sub.Peer, error) {
 		renderings = nil
 	}
 	for _, node := range nodes {
+		if limited[node.ID] {
+			continue
+		}
 		profile, err := profileOf(node)
 		if err != nil {
 			// A node whose record cannot be read must not poison the whole list.

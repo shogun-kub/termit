@@ -306,6 +306,18 @@ func (l *Loop) cycle(ctx context.Context) (CycleReport, error) {
 	if l.Check != nil {
 		request.Check = checkReport(report.Check)
 	}
+	// The budget travels only to a server that said it reads it: the server's decoder refuses
+	// keys it does not know, and a node must not break its own sync over a field the server has
+	// not learned yet.
+	if st.ServerTrafficReports {
+		// A node without a budget says so with an empty report instead of saying nothing: the
+		// server has to be able to clear a limit an operator removed, and silence cannot.
+		if report := l.trafficReport(st.Traffic); report != nil {
+			request.Traffic = report
+		} else {
+			request.Traffic = &proto.TrafficReport{}
+		}
+	}
 	// The pin is read afresh every cycle: the renewal timer may have replaced the certificate since
 	// the last one, and a server still pinning the previous leaf would fail the next check.
 	remote := l.Remote
@@ -335,6 +347,7 @@ func (l *Loop) cycle(ctx context.Context) (CycleReport, error) {
 	}
 
 	report.Answer = answer
+	st.ServerTrafficReports = answer.TrafficReports
 	applied, err := l.Apply(ctx, st, answer)
 	if err != nil {
 		st.Schedule.Failures++

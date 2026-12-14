@@ -336,6 +336,22 @@ type NodeView struct {
 	EgressIP   string     `json:"egress_ip,omitempty"`
 	EgressWant string     `json:"egress_want,omitempty"`
 	EgressAt   *time.Time `json:"egress_at,omitempty"`
+	// Traffic is the node's own account of its byte budget, as of its last sync. Nil means it
+	// never sent one: a node without a budget, or one from before the report existed.
+	Traffic *TrafficView `json:"traffic,omitempty"`
+}
+
+// TrafficView is one node's budget as it last reported it.
+type TrafficView struct {
+	Used      uint64     `json:"used"`
+	Cap       uint64     `json:"cap"`
+	MeshUsed  uint64     `json:"mesh_used,omitempty"`
+	MeshCap   uint64     `json:"mesh_cap,omitempty"`
+	PeriodEnd *time.Time `json:"period_end,omitempty"`
+	Limited   bool       `json:"limited"`
+	Scope     string     `json:"scope,omitempty"`
+	Reason    string     `json:"reason,omitempty"`
+	At        time.Time  `json:"at"`
 }
 
 func view(uv store.UV) NodeView {
@@ -410,6 +426,17 @@ func (s *Service) showUV(ctx context.Context, raw json.RawMessage) (any, *Error)
 	}
 	if transports, err := s.Store.UVTransports(ctx); err == nil {
 		result.Transports = transports[node.ID]
+	}
+	if record, err := s.Store.Traffic(ctx, node.ID); err == nil {
+		traffic := &TrafficView{
+			Used: record.Used, Cap: record.Cap, MeshUsed: record.MeshUsed, MeshCap: record.MeshCap,
+			Limited: record.Limited, Scope: record.Scope, Reason: record.Reason, At: record.At,
+		}
+		if !record.PeriodEnd.IsZero() {
+			periodEnd := record.PeriodEnd
+			traffic.PeriodEnd = &periodEnd
+		}
+		result.Node.Traffic = traffic
 	}
 	if result.Check != nil {
 		result.ProbedTransport = checkTransport(result.Check.DetailJSON)

@@ -211,6 +211,9 @@ type State struct {
 	// Traffic is the meter's arithmetic for the current period. Nil until the node first samples,
 	// so a node with no traffic block never grows the field.
 	Traffic *traffic.Snapshot `json:"traffic,omitempty"`
+	// ServerTrafficReports is set when the server's last answer said it reads the traffic report;
+	// the node sends its budget only to a server that declared it.
+	ServerTrafficReports bool `json:"server_traffic_reports,omitempty"`
 	// MeshGeneration is the mesh digest that came with the last sync. The loop compares it with the
 	// server's /healthz between scheduled syncs, so a join is noticed in minutes, not the next day.
 	MeshGeneration string `json:"mesh_generation,omitempty"`

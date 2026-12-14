@@ -25,7 +25,7 @@ import (
 
 // SchemaVersion is the schema this build understands. A database with a higher version is refused
 // rather than migrated down: an older binary writing a newer schema is how registries get corrupted.
-const SchemaVersion = 11
+const SchemaVersion = 12
 
 //go:embed schema.sql
 var schemaFS embed.FS
@@ -143,6 +143,12 @@ var migrations = map[int][]string{
 	},
 	10: {
 		`ALTER TABLE uv_transport ADD COLUMN renderings TEXT NOT NULL DEFAULT ''`,
+	},
+	12: {
+		`CREATE TABLE IF NOT EXISTS uv_traffic (uv_id TEXT PRIMARY KEY, used INTEGER NOT NULL DEFAULT 0, ` +
+			`cap INTEGER NOT NULL DEFAULT 0, mesh_used INTEGER NOT NULL DEFAULT 0, ` +
+			`mesh_cap INTEGER NOT NULL DEFAULT 0, period_end TEXT, limited INTEGER NOT NULL DEFAULT 0, ` +
+			`scope TEXT NOT NULL DEFAULT '', reason TEXT NOT NULL DEFAULT '', at TEXT NOT NULL)`,
 	},
 	11: {
 		`ALTER TABLE uv ADD COLUMN egress TEXT NOT NULL DEFAULT ''`,

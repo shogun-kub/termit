@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/shogun-kub/termit/internal/proto"
 	"github.com/shogun-kub/termit/internal/uv/state"
 	"github.com/shogun-kub/termit/internal/uv/traffic"
 )
@@ -132,6 +133,24 @@ func (l *Loop) MeterStep(ctx context.Context) (bool, error) {
 		return reconcile, err
 	}
 	return reconcile, nil
+}
+
+// trafficReport is the wire projection of the meter: the numbers and the verdict, without the
+// sampling arithmetic. The server stores it and keeps a limited node out of peer sets.
+func (l *Loop) trafficReport(snap *traffic.Snapshot) *proto.TrafficReport {
+	if l.Traffic == nil || snap == nil {
+		return nil
+	}
+	return &proto.TrafficReport{
+		Used:      snap.Used.Total(l.Traffic.DirectionOrDefault()),
+		Cap:       uint64(l.Traffic.Cap),
+		MeshUsed:  snap.MeshUsed,
+		MeshCap:   uint64(l.Traffic.MeshCapOrDefault()),
+		PeriodEnd: traffic.PeriodEnd(snap.PeriodStart, time.Local),
+		Limited:   snap.Limited,
+		Scope:     snap.Scope,
+		Reason:    snap.Reason,
+	}
 }
 
 // read is the interface sample, with the kernel as the default.

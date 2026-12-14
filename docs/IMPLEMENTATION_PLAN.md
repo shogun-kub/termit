@@ -2861,9 +2861,15 @@ the generated config turns on Xray's per-user statistics only when a budget is c
 other node's document stays byte-identical, and the meter sums the counters of the clients the applier
 names `peer-…`, which excludes the owner's own devices and the server's probe. At the mesh cap those
 clients leave the running core and the owner's devices keep serving; the core API being unreachable
-is an unknown, not a verdict, so the mesh cap stops nothing in that case. What remains is the server:
-it learns neither number nor the scope, so the registry still shows the node active and subscriptions
-keep offering it until their next render — the report and the state on the server are the next slice.
+is an unknown, not a verdict, so the mesh cap stops nothing in that case.
+
+**The server learned it, 2026-12-14.** A sync answer now declares that it reads the report, and a node
+sends one from its next cycle: the numbers, the period's end and the verdict. The registry keeps the
+report in `uv_traffic` (schema 12) and leaves a node that reported a spent budget out of every peer set
+and every subscription until the node itself reports otherwise — a node whose budget the operator
+removed sends an empty report, so a stale limit cannot outlive its cause. `termit-mn uv show` prints
+the numbers. Three things remain: the guide, the lab run, and replication — the traffic table is not
+in the snapshot a replica pulls, so a replica's peer sets still include a limited node.
 
 #### 5.2.3 The MN and a node on one machine
 
