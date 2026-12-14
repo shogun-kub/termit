@@ -2871,7 +2871,18 @@ removed sends an empty report, so a stale limit cannot outlive its cause. `termi
 the numbers. The report replicates like the rest of the registry: a `traffic` journal entry rides
 in the same transaction as the row, a snapshot carries the reports of the nodes the origin homes,
 and a node that leaves takes its report with it — a replica filters its peer sets the same way the
-home does. Two things remain: the guide and the lab run.
+home does. The report a replica accepted while the home was away lands like a direct one, which the
+replica test carries through the queue.
+
+**The lab, 2026-12-14.** The acceptance suite passes on the build (21 tests, the traffic drill among
+them), and the drill the feature needed most found five things the unit tests could not: a manual sync
+that neither sent the report nor learned that the server reads one, a budget that reached the meter but
+not the core configuration, an API without the service that answers for the counters, a canary that
+dialled with the credential the full cap had just removed — which rolled the limit back and left the node
+serving — and a removed budget that left the node serving the probe alone. `TestLabTrafficCap` walks the
+whole path in the gate: a cap already spent, the node refusing clients, the registry saying so, a witness
+dropping it, then all three undone. One gap is deliberate: nothing on the lab generates the mesh's own
+traffic, so the mesh cap is proved by unit tests and the lab proves the full one.
 
 #### 5.2.3 The MN and a node on one machine
 
