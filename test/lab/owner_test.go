@@ -19,6 +19,12 @@ import (
 // It is read-mostly on purpose: the only thing it changes is the page, which `options` is supposed to
 // write, and the answer to "is this node installed" must be the wizard's own dry run of the pipeline —
 // the real thing, not a stub.
+// plainSpaces folds a non-breaking space to a normal one. The Russian strings carry the typographic space
+// the writing rules require, and a test about the language should not fail over which space it got.
+func plainSpaces(text string) string {
+	return strings.ReplaceAll(text, "\u00a0", " ")
+}
+
 // countAfter returns the integer that follows prefix, or -1 when there is none. It is how a test reads
 // "peers:  2 (a, b)" from status and "Прокси-сеть (2)" from the page without depending on the padding.
 func countAfter(text, prefix string) int {
@@ -157,8 +163,10 @@ func TestLabOwnerSurface(t *testing.T) {
 	t.Run("the server menu speaks Russian on a UTF-8 console", func(t *testing.T) {
 		out := l.MN.MustRun(t, ctx, "LANG=ru_RU.UTF-8 termit-mn menu --token-file /etc/termit/mn/admin.token < /dev/null")
 		t.Logf("menu:\n%s", oneLine(out))
-		// A group label, capitalised like the rest of them: the item labels are the lowercase ones.
-		if !strings.Contains(out, "Termit — сервер") || !strings.Contains(out, "Состояние") {
+		// A group label, capitalised like the rest of them: the item labels are the lowercase ones. The
+		// space before the dash is a non-breaking one in the shipped string, so the comparison folds it:
+		// the test is about the language, not about which space the typography picked.
+		if !strings.Contains(plainSpaces(out), "Termit — сервер") || !strings.Contains(out, "Состояние") {
 			t.Errorf("the server menu is not Russian:\n%s", out)
 		}
 	})
