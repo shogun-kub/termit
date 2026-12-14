@@ -19,6 +19,12 @@ ranges, on every Russian line. Load `simplified-technical-russian` (УТР, ГО
 Russian page is written or rewritten: one meaning per word, active voice, sentences under twenty
 words.
 
+**Documentation is written with the writing skills loaded.** Load `technical-writing` before writing or
+rewriting a README, a page under `docs/`, a guide section or a changelog entry, and `docs-sync-audit`
+before a release sweep or whenever a code change may have left a document behind. The Russian pages add
+the two skills above. A skill says what the page must say and how it is checked: read it before the
+first sentence.
+
 ## 0. Read first
 
 [`docs/DESCRIPTION.md`](docs/DESCRIPTION.md) — the design, invariants, credential model;
