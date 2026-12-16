@@ -1,8 +1,7 @@
 # Termit — project description
 
-Status: the design of record for the code in this repository. `0.6.0` is the current release and
-`0.7.0` sits on `dev`, unreleased. Audience: the maintainer and any agent or engineer who implements a
-slice of it.
+Status: the design of record for the code in this repository. `0.8.1` is the current release and `0.8.2`
+is the next. Audience: the maintainer and any agent or engineer who implements a slice of it.
 
 Related documents:
 
