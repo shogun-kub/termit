@@ -140,8 +140,9 @@ trace, the owner's page reachable over TLS, and a phone app passing traffic thro
 `0.8.0` was published on 2026-12-08: the server and the three nodes this repository's owner holds
 took it that day, and [`docs/IMPLEMENTATION_PLAN.md`](docs/IMPLEMENTATION_PLAN.md) §5.2.8 records
 what was proved and what the registry still shows on 0.7.0.
-`0.8.1` was published on 2026-12-16 with its production pass still outstanding, by the owner's decision:
-the registry migration 11 → 12 reaches the production server when the server takes the release.
+`0.8.1` was published on 2026-12-16: the production server and the three nodes this repository's owner
+holds took it the same day, migrating the registry 11 → 12; four other nodes stay on 0.8.0 until their
+owners update, and [`docs/IMPLEMENTATION_PLAN.md`](docs/IMPLEMENTATION_PLAN.md) §5.2.9 records the pass.
 `v0.3.2` and its predecessors carry their own sections of the same changelog. See
 [what is planned](#what-is-planned).
 

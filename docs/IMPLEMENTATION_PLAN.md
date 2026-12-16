@@ -3221,6 +3221,24 @@ Helsinki and Warsaw, `gn` exited through `104.28.218.38`, and the server probed 
 Four more nodes in the registry are other people's machines. This workstation holds no key for
 them, so they stay on 0.7.0 until their owners take the note, and the pass is open rather than red.
 
+#### 5.2.9 The 0.8.1 production pass, 2026-12-16
+
+The production server took `v0.8.1` first with `sh mn.sh --version v0.8.1`: registry backed up to
+`termit-20261216T185951Z.tar.gz`, schema migrated 11 → 12, seven nodes active, the certificate unchanged,
+and the old binary kept at `/root/termit-mn-080`. All seven nodes answered `check_ok` after the move.
+
+The three nodes this workstation can reach took `sh uv.sh --version v0.8.1 --no-enroll` the same day:
+`then5`, `then4` and `gn`. Each kept its identity, certificate, `config.yaml` and `xray.json` digests,
+firewall table and transport, and came back as `termit-uv v0.8.1 (884141e)`; `termit-uv doctor` ended `ok`
+on all three. `then5` exits at `104.28.222.16` (wireguard), `gn` at `104.28.250.39` (wireguard), and
+`then4` at `2a09:bac1:5bc0:40::49:1cc` (usque, UDP through warp). The usque sidecar on `then4` had not
+answered since earlier in the day (last log entry 00:31 UTC); a `systemctl restart termit-usque` brought it
+back, after which `warp status` and `doctor` were green. One `termit-uv agent --once` per node moved the
+`AGENT` column and delivered its report.
+
+Four more nodes in the registry are other people's machines; this workstation holds no key for them, so
+they stay on `0.8.0` until their owners update, and the server keeps them `active` with `check_ok`.
+
 ### 5.3 Parked
 
 Understood, wanted, and out of every release's scope: each is waiting for a user or for something outside
