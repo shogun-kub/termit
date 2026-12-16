@@ -78,6 +78,21 @@ The remaining questions below are still open; the ones that matter before M1 are
 
 ---
 
+## 0d. The MN and a node on one machine (2026-12-16, decided; plan in `IMPLEMENTATION_PLAN.md` §5.2.3)
+
+| Question | Decision |
+|---|---|
+| Names and topology | **Two DNS names on one address:** the MN name in `mn.url` and the node's member name in the registry. One shared name split by path is rejected: it breaks the certificate, SNI and the subscriptions. |
+| Port ownership | **nginx is the only `:80`/`:443` listener** and routes by SNI/`Host`: the node's name to its static decoy, xray paths and core; the MN's name to the MN on a loopback port (`127.0.0.1:9443` by default, configurable) speaking plain HTTP behind nginx. The MN receives the real client address from nginx and trusts it only on loopback; client links, subscriptions and firewall ports stay as they are. |
+| Certificates and ACME | **One leaf, ACME account and renewal schedule per name.** nginx serves both by SNI. The single nginx `/.well-known/acme-challenge/` on `:80` serves a separate webroot per role (the node keeps `/var/www/termit/acme`, the MN gets its own directory); no second ACME listener exists. Each role renews and validates its own certificate before reloading nginx. The MN still pins every node's leaf; the node pins nothing. |
+| Decoy sites | **SNI/`Host` selects the site:** the node's static tree under `/var/www/termit/site`, the MN's in-memory site behind its loopback port. Seeds are generated independently and never copied between roles; templates are independent, and a combined default picks the other archetype for the second role unless the operator names one. |
+| Processes and state | **Two binaries, units, users and state directories** (`/var/lib/termit/mn`, `/var/lib/termit/uv`), no shared daemon; the MN never proxies and gets no routes in the core. nginx is shared infrastructure but has one vhost file per role: `termit.conf` for the node and `termit-mn.conf` for the MN. Installers stay separate (`mn.sh`, `uv.sh`); the second detects the existing role and enters co-located mode, and the install order does not break the first role. |
+| Firewall and bans | **One owner of the host `input` hook: `inet termit_uv`.** `termit-mn firewall on` refuses on a combined host and points at `termit-uv firewall`; no `inet termit_mn` table is created. Firewall stays strictly opt-in. Both guards write bans into one shared set and ignore loopback; the firewall does not cut ACME on `:80`, the API behind nginx or the admin unix socket. A leftover `inet termit_mn` table makes a co-located init refuse with an explanation until the operator removes it. |
+| Availability and size | **Built for a two- or three-person mesh:** one address costs both the registry and one node when it fails or is blocked; the guide says so next to the install command and recommends a separate MN or replica for larger meshes. The minimum combined machine is the MN class — 2 vCPU, 2 GB RAM, 10 GB disk; a 1 GB node box is not supported and is flagged in preflight, while a 1 vCPU / 1 GB box remains the normal node target. |
+| Lifecycle and backups | **Independent install and upgrade per role:** `termit-mn update` restarts only `termit-mn`, a node update leaves the MN alone. The MN gains `termit-mn uninstall [--purge]`, which removes only its units, `termit-mn.conf`, certificates, state and user; `termit-uv uninstall --purge` removes only the node's. The stock default vhost returns only when no Termit vhost remains, and nginx keeps running. Backups stay two — the MN registry archive and the node's config/state/certificates snapshot — with the master key only in the MN archive; the guide documents both steps. |
+
+---
+
 ## 1. Naming, scope, licence
 
 **Q1.1** Project name. The working folder is `Termit`; the components are already named UV (user VPS

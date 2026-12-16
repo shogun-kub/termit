@@ -2554,16 +2554,15 @@ report. The gate entry stays until `govulncheck` stops reporting it. With the ow
 changed.
 
 **The two items the release left.** Traffic limits (§5.2.2) shipped in `0.8.1` on 2026-12-16. The
-combined box (§5.2.3) is `0.8.2`: it changes the install and uninstall path of both binaries and waits on
-the decision §5.2.3 records.
+combined box (§5.2.3) is `0.8.2`: it changes the install and uninstall path of both binaries; its
+decisions were taken on 2026-12-16 (`QUESTIONS.md` §0d).
 
 **What 0.8.0 actually carried, 2026-11-28.** Four of the six: §5.2.1 (a second management server in the
 mesh, with the ten lab drills green), §5.2.4 (the second vantage, including the `status` line and the
 metric), §5.2.5 (completion, with the per-command flag table) and §5.2.6 (the WebSocket rendering, off
-unless asked for). §5.2.2 and §5.2.3 stayed out for the reason each one states — both wait on a decision
-that is not mine to make — and they are what the next release starts with. One more was added after the
-freeze and before the tag, at the owner's request: the server's ban engine counts its own refusals
-(§5.2.7).
+unless asked for). §5.2.2 and §5.2.3 stayed out because both waited on the owner's decisions, and they
+are what the next release starts with. One more was added after the freeze and before the tag, at the
+owner's request: the server's ban engine counts its own refusals (§5.2.7).
 
 **Proved on the lab, 2026-11-28 (checklist items 6 and 7).** Both binaries were built with
 `deploy/release --version v0.8.0`, installed over the path their units run, and reported `v0.8.0 (commit
@@ -2900,39 +2899,47 @@ its own TLS listener on `:443` and its ACME challenge listener on `:80` (`docs/O
 two- or three-person mesh that second box is the most expensive part of the deployment, and the natural
 request is one VPS that runs both binaries.
 
-**Next release, `0.8.2`.** The owner scheduled this item for `0.8.2` on 2026-12-16. It is a topology
-change, not a packaging one: the invariants are written against "one process owns the ports and the
-certificate" (`DESCRIPTION.md` §11), and nothing here weakens them — but the ownership rule has to be
-decided first.
+**Next release, `0.8.2`; decisions taken 2026-12-16 (`QUESTIONS.md` §0d).** The owner scheduled this
+item for `0.8.2` on 2026-12-16. It is a topology change, not a packaging one: the invariants are written
+against "one process owns the ports and the certificate" (`DESCRIPTION.md` §11), and nothing here weakens
+them. The design is fixed:
 
-Constraints, in the order they decide the design:
-
-1. **One owner per port.** nginx is the only `:80`/`:443` listener, and it routes by SNI/Host — the
-   node's name to the local core, the MN's name to the MN on a loopback port — or the MN moves to its
-   own port and every server URL and firewall rule changes. The first keeps the client shape and is the
-   recommended direction.
-2. **Two certificates, one ACME listener.** Both names need a leaf on the same address, and two ACME
-   clients would fight over the challenge. The handler must be shared (one nginx `/.well-known/`
-   location, forwarded to whichever role is renewing), while each role keeps renewing and pinning its
-   own leaf: the MN pins every node's leaf, the node pins nothing.
-3. **The decoy has two owners.** The node's decoy is an nginx tree under `/var/www/termit`; the MN
-   serves its own from memory (`internal/mn/server/decoy.go`). Combined, SNI decides which site a
-   visitor gets, and that is a fingerprint decision as much as routing: the two sites must not share a
-   template seed or look like one deployment serving two names.
-4. **The MN still never proxies.** Two systemd units, two service users, two state directories
-   (`/var/lib/termit/mn`, `/var/lib/termit/uv`); the node keeps its own core and WARP, and the MN
-   process stays traffic-free. No shared daemon.
-5. **Firewall and ban ownership.** The node's optional table is `inet termit_uv`, the MN's is
-   `inet termit_mn`; combined they must not both claim `input`, the node's `firewall on` must not cut
-   the MN's ACME or admin socket, and the ban engine must never ban the MN's own loopback traffic.
-6. **The failures become one.** A box that is down or whose subnet is blocked now takes the registry
-   with it: one address costs the whole mesh, not one path. That is a policy choice (right for two
-   people, wrong for six) and belongs in the install documentation next to the command.
-7. **Lifecycle, not just install.** Two installers and two upgrade paths, and `termit-uv uninstall
-   --purge` must leave the MN's vhost, certificate and units alone and restore only its own. The MN has
-   no uninstall command today (it is done by hand, `docs/RUNBOOK.md` §11), so a combined box needs one
-   that leaves the node serving. The backup story becomes two archives and one master key, and the
-   resource budget is the sum of `DESCRIPTION.md` §13.1, which a 1 GB node box does not meet.
+1. **Two names, nginx owns the ports.** The MN name in `mn.url` and the node's member name are two DNS
+   names on one address. nginx is the only `:80`/`:443` listener and routes by SNI/`Host`: node paths to
+   its decoy, xray paths and core; the MN name to the MN on a loopback port (`127.0.0.1:9443` by default,
+   configurable) speaking plain HTTP behind nginx. Client links, subscriptions and firewall ports stay as
+   they are, and the MN receives the real client address from nginx and trusts it only on loopback.
+2. **Two certificates, one ACME listener.** Each name keeps its own leaf, ACME account and renewal
+   schedule, and nginx serves both by SNI. The single nginx `/.well-known/acme-challenge/` on `:80` serves
+   a separate webroot per role; no second ACME listener exists. Each role renews and validates its own
+   certificate before reloading nginx. The MN still pins every node's leaf; the node pins nothing.
+3. **Two decoy sites, SNI picks one.** The node serves its static tree under `/var/www/termit/site`; the
+   MN serves its in-memory site behind the loopback port. Seeds are generated independently and never
+   copied between roles; templates are independent, and a combined default picks the other archetype for
+   the second role unless the operator names one.
+4. **The MN still never proxies.** Two binaries, units, service users and state directories
+   (`/var/lib/termit/mn`, `/var/lib/termit/uv`); the node keeps its core and WARP, and the MN process
+   stays traffic-free with no routes in the core. No shared daemon. nginx is shared infrastructure with
+   one vhost file per role: `termit.conf` for the node and `termit-mn.conf` for the MN. Installers stay
+   separate (`mn.sh`, `uv.sh`); the second detects the existing role and enters co-located mode, and the
+   install order does not break the first role.
+5. **One firewall owner.** The node's `inet termit_uv` table owns the host `input` hook on a combined box;
+   `termit-mn firewall on` refuses there and points at `termit-uv firewall`, and no `inet termit_mn` table
+   is created. Firewall stays strictly opt-in. Both guards write bans into one shared set and ignore
+   loopback; the firewall does not cut ACME on `:80`, the API behind nginx or the admin unix socket. A
+   leftover `inet termit_mn` table makes a co-located init refuse with an explanation until the operator
+   removes it.
+6. **The failure is accepted for small meshes.** This box is for a two- or three-person mesh: one address
+   costs both the registry and one node when it fails or is blocked. The guide says so next to the install
+   command and recommends a separate MN or replica for larger meshes. The minimum combined machine is the
+   MN class — 2 vCPU, 2 GB RAM, 10 GB disk; a 1 GB node box is not supported and is flagged in preflight —
+   while a 1 vCPU / 1 GB box remains the normal node target.
+7. **Independent lifecycle, two backups.** `termit-mn update` restarts only `termit-mn`; a node update
+   leaves the MN alone. The MN gains `termit-mn uninstall [--purge]`, removing only its units,
+   `termit-mn.conf`, certificates, state and user; `termit-uv uninstall --purge` removes only the node's.
+   The stock default vhost returns only when no Termit vhost remains, and nginx keeps running. Backups
+   stay two — the MN registry archive and the node's config/state/certificates snapshot — with the master
+   key only in the MN archive; the guide documents both steps.
 
 Acceptance: one box from a clean image — both names served over TLS, `termit-mn status` and
 `termit-uv doctor` green, exactly one process per port, a client through the node reaching the internet

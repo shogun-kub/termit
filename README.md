@@ -192,9 +192,11 @@ one is proved on production. The constraints behind each are in
 
 One item is scheduled:
 
-- **The server and a node on one machine.** Two boxes are the expensive part of a small mesh. One box must
-  keep exactly one listener per port and one certificate per name; whose nginx owns `:443` is the open
-  decision.
+- **The server and a node on one machine.** Two boxes are the expensive part of a small mesh. One box runs
+  both roles behind nginx as the only `:80`/`:443` listener, on two separate names with their own
+  certificates, decoy sites and loopback ports; the node's firewall owns the single host table. The
+  decisions are in [`docs/QUESTIONS.md`](docs/QUESTIONS.md) §0d and
+  [`docs/IMPLEMENTATION_PLAN.md`](docs/IMPLEMENTATION_PLAN.md) §5.2.3.
 
 **Parked** — wanted, understood, and waiting for a reason outside this repository
 ([`docs/IMPLEMENTATION_PLAN.md`](docs/IMPLEMENTATION_PLAN.md) §5.3): a relay envelope for two servers that
