@@ -28,7 +28,7 @@ func TestUsqueAssetURL(t *testing.T) {
 	if err != nil {
 		t.Fatalf("archiveSource: %v", err)
 	}
-	want := "https://github.com/Diniboy1123/usque/releases/download/v4.2.1/usque_4.2.1_linux_amd64.zip"
+	want := "https://github.com/Diniboy1123/usque/releases/download/v4.3.0/usque_4.3.0_linux_amd64.zip"
 	if got != want || !remote {
 		t.Errorf("archiveSource = %q, remote %v; want %q, remote true", got, remote, want)
 	}

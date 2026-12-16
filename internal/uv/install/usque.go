@@ -19,7 +19,7 @@ import (
 
 const (
 	// usqueVersion is the pinned release of the MASQUE sidecar.
-	usqueVersion = "4.2.1"
+	usqueVersion = "4.3.0"
 	// usqueReleaseBase is the release directory. The tag has no path component, unlike Hysteria's
 	// "app/v2.14.0", so the base stops at "download" and archiveSource appends "/v<version>".
 	usqueReleaseBase = "https://github.com/Diniboy1123/usque/releases/download"
@@ -29,8 +29,8 @@ const (
 // checksums.txt. A mirror cannot substitute a different archive because the digest is checked before
 // the binary is extracted, and the binary inside it is what the unit runs.
 var usqueAssets = map[string]archivePin{
-	"amd64": {Name: "usque_4.2.1_linux_amd64.zip", SHA256: "4117e20695078af9c11edecd1a826c009bbc7ea0b7f64458612b4198910bc313"},
-	"arm64": {Name: "usque_4.2.1_linux_arm64.zip", SHA256: "c88b061c2a567f30813d7505637d1fb6fe7ec5898b5b61fd05122409fa5ad925"},
+	"amd64": {Name: "usque_4.3.0_linux_amd64.zip", SHA256: "e6e106a5dbf65d21c6eb0d041567b51da697ab0f80b53bad1da282692e633a01"},
+	"arm64": {Name: "usque_4.3.0_linux_arm64.zip", SHA256: "9ab843a33c8ba35b298121a7aa0677a4b46fd03c6b3c442c890719a407743a8c"},
 }
 
 // usquePin is the archive and digest this architecture must install.
