@@ -92,11 +92,19 @@ func (h *Handler) desiredState(ctx context.Context, node store.UV, now time.Time
 	if err != nil {
 		return proto.SyncResponse{}, fmt.Errorf("list peers: %w", err)
 	}
+	// A node that reported a spent budget is out of every peer set, its own included: the
+	// clients must be sent somewhere that can carry them. A registry that cannot answer the
+	// question is not a reason to refuse the mesh.
+	limited, err := h.opts.Store.TrafficLimited(ctx)
+	if err != nil {
+		h.opts.Logger.Warn("sync: reading limited nodes", "err", err)
+		limited = nil
+	}
 
 	// The node is told what build it is talking to, so a menu can offer exactly this version as an update
 	// target. It is the only authority in the mesh: there is nothing above it for the node to follow.
 	response := proto.SyncResponse{APIVersion: proto.APIVersion, ServerVersion: version.Version,
-		MinAgentVersion: h.opts.MinAgentVersion}
+		MinAgentVersion: h.opts.MinAgentVersion, TrafficReports: true}
 	response.Self.ID = node.ID
 	response.Self.Domain = node.Domain
 	response.Self.State = string(node.State)
@@ -123,6 +131,9 @@ func (h *Handler) desiredState(ctx context.Context, node store.UV, now time.Time
 	response.NextSyncAfter = now.Add(interval)
 
 	for _, peer := range peers {
+		if limited[peer.ID] {
+			continue
+		}
 		profile, err := profileOf(peer)
 		if err != nil {
 			h.opts.Logger.Warn("sync: skipping a peer with an unreadable profile", "uv", peer.ID, "err", err)
@@ -163,6 +174,20 @@ func (h *Handler) recordReport(ctx context.Context, node store.UV, req proto.Syn
 	now time.Time) {
 	if err := h.opts.Store.TouchUV(ctx, node.ID, ip, strings.TrimSpace(req.AgentVersion), now); err != nil {
 		h.opts.Logger.Error("sync: touch node", "uv", node.ID, "err", err)
+	}
+	// The budget is the node's own account, and only the home keeps it: it is the row every peer filter
+	// here reads, and the entry that carries it to a replica. It is written here rather than at the entry
+	// points, so a report a replica forwarded lands exactly like a direct sync.
+	if req.Traffic != nil {
+		record := store.TrafficRecord{
+			Used: req.Traffic.Used, Cap: req.Traffic.Cap,
+			MeshUsed: req.Traffic.MeshUsed, MeshCap: req.Traffic.MeshCap,
+			PeriodEnd: req.Traffic.PeriodEnd, Limited: req.Traffic.Limited,
+			Scope: req.Traffic.Scope, Reason: req.Traffic.Reason, At: now,
+		}
+		if err := h.opts.Store.SaveTraffic(ctx, node.ID, record); err != nil {
+			h.opts.Logger.Warn("sync: remember the traffic report", "uv", node.ID, "err", err)
+		}
 	}
 	// What the node serves decides what the subscription can render for it. A kind this server does not
 	// know is dropped rather than refused: a newer node must still be usable, and a link this server

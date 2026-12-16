@@ -76,6 +76,10 @@ type Spec struct {
 	WebSocketPath string
 	// WebSocketPort is that inbound's loopback port; zero means DefaultWebSocketPort.
 	WebSocketPort int
+	// UserStats turns on the core's per-user counters. They cost a little bookkeeping on every
+	// connection and exist for one reason: a node with a traffic budget has to tell the mesh's
+	// bytes from its owner's own devices, and only the core knows which user is which.
+	UserStats bool
 }
 
 // WebSocketPortOrDefault is the loopback port of the second rendering's inbound.
@@ -546,6 +550,14 @@ func Generate(spec Spec) ([]byte, error) {
 		config.Inbounds = append(config.Inbounds, hop)
 	}
 
+	if spec.UserStats {
+		config.Stats = &statsConfig{}
+		config.Policy = &policy{System: statsPolicy{StatsUserUplink: true, StatsUserDownlink: true}}
+		// The counters are queryable only through the API's own service; without it the agent would write
+		// stats into the config and then be told, by the core, that the service it asks for does not exist.
+		config.API.Services = append(config.API.Services, "StatsService")
+	}
+
 	data, err := json.MarshalIndent(config, "", "  ")
 	if err != nil {
 		return nil, fmt.Errorf("xray: encode config: %w", err)
@@ -705,6 +717,21 @@ type config struct {
 	Outbounds   []outbound   `json:"outbounds"`
 	Routing     routing      `json:"routing"`
 	Observatory *observatory `json:"observatory,omitempty"`
+	Stats       *statsConfig `json:"stats,omitempty"`
+	Policy      *policy      `json:"policy,omitempty"`
+}
+
+// statsConfig turns the core's counters on; it has no fields of its own.
+type statsConfig struct{}
+
+// policy carries the per-user switches of the counters above.
+type policy struct {
+	System statsPolicy `json:"system"`
+}
+
+type statsPolicy struct {
+	StatsUserUplink   bool `json:"statsUserUplink"`
+	StatsUserDownlink bool `json:"statsUserDownlink"`
 }
 
 type logConfig struct {

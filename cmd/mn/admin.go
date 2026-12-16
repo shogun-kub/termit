@@ -576,6 +576,9 @@ func runUVShow(args []string, stdout, stderr io.Writer) int {
 	}
 	fmt.Fprintf(stdout, "ip:      %s\n", result.Node.LastRequestIP)
 	fmt.Fprintf(stdout, "agent:   %s\n", result.Node.AgentVersion)
+	if result.Node.Traffic != nil && result.Node.Traffic.Cap > 0 {
+		fmt.Fprintf(stdout, "traffic: %s\n", trafficLine(*result.Node.Traffic))
+	}
 	fmt.Fprintf(stdout, "epoch:   %d\n", result.Node.CredentialEpoch)
 	if result.Node.HomeMN != "" {
 		// A replica answers with this row but does not own it: which server does, and how many handoffs or
@@ -741,6 +744,25 @@ func runCheck(args []string, stdout, stderr io.Writer) int {
 	fmt.Fprintf(stdout, "state:    %s (changed: %v)\n", result.State, result.Changed)
 	fmt.Fprintf(stdout, "reason:   %s\n", result.Reason)
 	return exitOK
+}
+
+// trafficLine is the node's own budget as it last reported it: what is spent, what the cap is, and
+// whether it is out of rotation until the period turns over.
+func trafficLine(t admin.TrafficView) string {
+	line := fmt.Sprintf("%s of %s used", humanBytes(int64(t.Used)), humanBytes(int64(t.Cap)))
+	if t.MeshCap > 0 && t.MeshCap != t.Cap {
+		line += fmt.Sprintf(", mesh %s of %s", humanBytes(int64(t.MeshUsed)), humanBytes(int64(t.MeshCap)))
+	}
+	if t.Limited {
+		line += " — limited"
+		if t.Scope != "" {
+			line += " (" + t.Scope + ")"
+		}
+		if t.PeriodEnd != nil {
+			line += ", back " + t.PeriodEnd.UTC().Format("2006-01-02")
+		}
+	}
+	return line
 }
 
 // egressLine says where the node's traffic actually leaves from, and flags a node whose measurement

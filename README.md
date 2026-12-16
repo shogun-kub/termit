@@ -83,7 +83,7 @@ wget -q https://github.com/shogun-kub/termit/releases/latest/download/uv.sh
 sh uv.sh --wizard
 ```
 
-In these commands `vX.Y.Z` is a release tag — `v0.8.0`, for example.
+In these commands `vX.Y.Z` is a release tag — `v0.8.1`, for example.
 
 `wget` is part of a standard Debian 13 install; `curl -fsSLO <same URL>` works identically if you have
 it, and the installers themselves fetch with either.
@@ -118,7 +118,7 @@ Deliberate design choices worth knowing before you deploy it:
 
 ## Status
 
-`v0.8.0` is the newest release. M1–M5 are implemented and verified on a three-machine acceptance lab
+`v0.8.1` is the newest release. M1–M5 are implemented and verified on a three-machine acceptance lab
 (Debian 13 in unprivileged containers), and the release pipeline builds verified artifacts for
 linux/amd64 and linux/arm64. Since `0.4.0` the WARP tunnel runs inside the proxy core instead of a
 sidecar, so it needs no `/dev/net/tun`, and `warp.family` decides which address family leaves through it;
@@ -128,13 +128,20 @@ and gave `doctor` a verdict; `0.8.0` made the mesh plural — a second managemen
 registry and the subscriptions, a node whose home is away keeps working through it, a node can be handed
 to another server, and the pair credentials rotate — and added a second vantage for checks, a WebSocket
 rendering of the profile for clients that cannot read XHTTP, the server's own measurement of where a
-node's traffic leaves from, and shell completion for both binaries. The passes behind the releases are
+node's traffic leaves from, and shell completion for both binaries; `0.8.1` gives a node a byte budget —
+a cap for the plan, a share for the mesh, a reserve under the cap and a period that turns it over — with
+the numbers in `termit-uv status` and a server that drops a node at its limit from every peer set and
+every subscription. The passes behind the releases are
 recorded in [`docs/IMPLEMENTATION_PLAN.md`](docs/IMPLEMENTATION_PLAN.md) (§3.4.11 for `0.3.2`,
 §3.5.11–§3.5.15 for `0.4.0`–`0.4.2`, §3.8.2 for `0.6.0`, §4.7 for `0.7.0`): three production hosts — a
 management server in a container and two nodes behind real domains — with the host firewall confirmed and
 surviving a reboot, the ban engine and the blocklist active, WARP egress verified through Cloudflare's own
 trace, the owner's page reachable over TLS, and a phone app passing traffic through both nodes.
-`0.8.0` has not had that pass yet: until it is recorded, the GitHub release stays marked a pre-release.
+`0.8.0` was published on 2026-12-08: the server and the three nodes this repository's owner holds
+took it that day, and [`docs/IMPLEMENTATION_PLAN.md`](docs/IMPLEMENTATION_PLAN.md) §5.2.8 records
+what was proved and what the registry still shows on 0.7.0.
+`0.8.1` was published on 2026-12-16 with its production pass still outstanding, by the owner's decision:
+the registry migration 11 → 12 reaches the production server when the server takes the release.
 `v0.3.2` and its predecessors carry their own sections of the same changelog. See
 [what is planned](#what-is-planned).
 
@@ -181,14 +188,10 @@ No dates: the order is the order it will be attempted, and a release takes an it
 one is proved on production. The constraints behind each are in
 [`docs/IMPLEMENTATION_PLAN.md`](docs/IMPLEMENTATION_PLAN.md) §5.
 
-**Next release**
+**Next release — 0.8.2**
 
-Two items that are understood, designed and waiting on a decision rather than on code:
+One item is scheduled:
 
-- **A traffic limit per node.** A provider suspends a node that crosses its plan without warning. A cap the
-  node enforces itself takes it out of rotation with headroom left for SSH, ACME and the agent, and brings
-  it back when the period resets. It needs a new state in the lifecycle, which `docs/DESCRIPTION.md` §3
-  currently rules out as a non-goal, so the design has to change before the code does.
 - **The server and a node on one machine.** Two boxes are the expensive part of a small mesh. One box must
   keep exactly one listener per port and one certificate per name; whose nginx owns `:443` is the open
   decision.
@@ -196,14 +199,15 @@ Two items that are understood, designed and waiting on a decision rather than on
 **Parked** — wanted, understood, and waiting for a reason outside this repository
 ([`docs/IMPLEMENTATION_PLAN.md`](docs/IMPLEMENTATION_PLAN.md) §5.3): a relay envelope for two servers that
 cannot reach each other directly, the rest of the profile's parameters (XHTTP mode, ALPN, mux — each waits
-for a client that needs it), and the address family on the MASQUE transport, which upstream has no switch
-for.
+for a client that needs it), the address family on the MASQUE transport, which upstream has no switch
+for, and a published container image, whose open question is which parts of the product belong to the
+host rather than to the tunnel.
 
 **Later**
 
-- Other protocol kinds (MTProto), a web admin interface, a Telegram bot, traffic accounting, federation
-  between independent meshes, node reputation, IPv6-only nodes, non-Debian distributions, and reloading a
-  certificate without a restart.
+- Other protocol kinds (MTProto), a web admin interface, a Telegram bot, federation between independent
+  meshes, node reputation, IPv6-only nodes, non-Debian distributions, and reloading a certificate without
+  a restart.
 
 ## Licence
 

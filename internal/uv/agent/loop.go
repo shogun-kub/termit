@@ -9,7 +9,9 @@ import (
 	"time"
 
 	"github.com/shogun-kub/termit/internal/proto"
+	"github.com/shogun-kub/termit/internal/uv/config"
 	"github.com/shogun-kub/termit/internal/uv/state"
+	"github.com/shogun-kub/termit/internal/uv/traffic"
 	"github.com/shogun-kub/termit/internal/version"
 )
 
@@ -121,6 +123,20 @@ type Loop struct {
 	// saved: the owner's page uses it to list the mesh that was just reconciled. A failure is logged
 	// and never fails the cycle — the core is already correct, and a page is a convenience.
 	AfterSync func(ctx context.Context) error
+
+	// Traffic is the byte budget. Nil means no meter: no sampling, and the loop keeps its schedule.
+	Traffic *config.Traffic
+	// meterFirst is set while the meter has not sampled in this process yet: its first tick asks
+	// for a reconcile, which is what writes the per-user counters into the core's config.
+	meterFirst bool
+	// Hot is the running core's client set. The meter drops every client but the server's probe
+	// the moment the cap is spent, without waiting for a cycle to rewrite the file.
+	Hot HotUsers
+	// Reading samples the interface; nil means the kernel's counters.
+	Reading func(iface string) (traffic.Reading, error)
+	// Mesh reads the core's per-user counters, the only way to tell the mesh's bytes from the
+	// owner's own devices. Nil means the mesh cap cannot be enforced.
+	Mesh MeshCounters
 }
 
 func (l *Loop) now() time.Time {
@@ -139,8 +155,17 @@ func (l *Loop) logger() *slog.Logger {
 
 // Run cycles until the context is cancelled. A failed cycle is logged and retried with backoff; it
 // never stops the loop and never changes the core. Between the cycles the loop wakes on the mesh poll
-// and reconciles early when the server reports a mesh it has not applied yet.
+// and reconciles early when the server reports a mesh it has not applied yet. A configured byte
+// budget is sampled beside the cycle, on its own ticker.
 func (l *Loop) Run(ctx context.Context) error {
+	if l.Traffic != nil {
+		return l.runMetered(ctx)
+	}
+	return l.runCycles(ctx)
+}
+
+// runCycles is the schedule on its own.
+func (l *Loop) runCycles(ctx context.Context) error {
 	for {
 		if !l.sleep(ctx, l.untilNext(ctx)) {
 			return ctx.Err()
@@ -284,6 +309,10 @@ func (l *Loop) cycle(ctx context.Context) (CycleReport, error) {
 	if l.Check != nil {
 		request.Check = checkReport(report.Check)
 	}
+	// The budget travels only to a server that said it reads it: the server's decoder refuses
+	// keys it does not know, and a node must not break its own sync over a field the server has
+	// not learned yet.
+	request.Traffic = TrafficRequest(l.Traffic, st)
 	// The pin is read afresh every cycle: the renewal timer may have replaced the certificate since
 	// the last one, and a server still pinning the previous leaf would fail the next check.
 	remote := l.Remote
@@ -313,6 +342,7 @@ func (l *Loop) cycle(ctx context.Context) (CycleReport, error) {
 	}
 
 	report.Answer = answer
+	st.ServerTrafficReports = answer.TrafficReports
 	applied, err := l.Apply(ctx, st, answer)
 	if err != nil {
 		st.Schedule.Failures++

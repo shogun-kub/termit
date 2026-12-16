@@ -1,8 +1,7 @@
 # Termit — project description
 
-Status: the design of record for the code in this repository. `0.6.0` is the current release and
-`0.7.0` sits on `dev`, unreleased. Audience: the maintainer and any agent or engineer who implements a
-slice of it.
+Status: the design of record for the code in this repository. `0.8.1` is the current release and `0.8.2`
+is the next. Audience: the maintainer and any agent or engineer who implements a slice of it.
 
 Related documents:
 
@@ -39,6 +38,13 @@ operator sees the traffic — but the group gains the resilience of many indepen
    has an explicit rule, is auditable, and never depends on a check the actor could not perform.
 6. **Debian stable first.** Debian 13 (trixie) amd64 and arm64 are the target. Other distributions
    are a later, explicit extension, not an accident of shell compatibility.
+7. **A node that knows its own meter.** A provider's byte cap can end a node without warning. The node
+   counts what crosses its interface, stops proxying at a reserve below the cap while SSH, ACME, the
+   decoy and the sync keep working, reports the number, and comes back when the period resets. Two caps:
+   one on all interface traffic, one on what the mesh pulls through the node, the second never below
+   half the first. The mesh cap stops mesh users and leaves the owner's own devices the rest of the
+   plan; the full cap stops every proxied user. The floor is what stops a node from taking a mesh's
+   exits while reserving most of its plan for its owner.
 
 ## 3. Non-goals (v1)
 
@@ -47,7 +53,8 @@ operator sees the traffic — but the group gains the resilience of many indepen
 - REALITY. Dropped on 2026-11-22: in its honest form (`dest` = the node's own vhost) it is externally the
   TLS the node already serves, and the variant that is cheaper to deploy is the one active probing catches
   (§3.6.1 of the plan).
-- Traffic accounting, quotas, expiry, billing, Telegram bots.
+- Expiry, billing and Telegram bots. Traffic accounting left this list on 2026-12-08 (§2, goal 7): a
+  per-node cap with a period and a reserve, not per-user metering.
 - A web admin UI on MN. v1 is an HTTP API plus the `termit-mn` CLI.
 - Multi-tenant MN (several independent groups on one instance), federation between MNs, or
   peer-to-peer gossip between UVs.
@@ -907,6 +914,8 @@ uv(id, label, domain, self_uuid, probe_uuid, profile_json, state, state_reason,
    failed_cycles, credential_epoch, invite_id, notes,
    next_check_at, last_check_at, cert_sha256, home_mn, home_term)
 uv_transport(uv_id, kind)                 -- what a node reported it serves: vless, hysteria2
+uv_traffic(uv_id, used, cap, mesh_used, mesh_cap,
+           period_end, limited, scope, reason, at)   -- the node's last byte-budget report
 uv_event(id, uv_id, at, from_state, to_state, reason, actor)
 check(id, uv_id, at, kind, ok, latency_ms, error_class, detail_json)
 invite(id, code_hash, created_at, created_by, expires_at, max_uses, used_count, note, revoked_at)
@@ -929,6 +938,14 @@ merge — a server coming back from a partition cannot undo a handoff it missed.
 same row while the mesh was apart end at the same term with different homes, and the row says nothing about
 which is right: the merge refuses that write, so the pull keeps failing until an operator removes one of the
 two records. A term cannot settle a tie, and guessing one would be a split brain with a clean log.
+
+`uv_traffic` is the node's own account of its budget, written by the home on every sync that carries
+one and replicated like the row it belongs to: a journal entry of kind `traffic`, a line in every
+snapshot, and a removal takes it with the node. The server reads one column of it — `limited` — to
+keep a node that reported a spent budget out of every peer set and subscription, and prints the rest
+in `uv show`. It is a report, not a property of the registration, which is why it is a table of its
+own: a node without a budget sends an empty one, and the row that clears a stale limit is the same
+row that carried it.
 
 A node may sync to a replica while its home is down. The replica answers with the last desired state it
 holds plus `read_only`, and keeps the report in `mesh_report`; its puller posts that report to the home,

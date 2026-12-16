@@ -278,6 +278,22 @@ Request:
 `egress` is what the node's configuration asks the proxy traffic to leave through, `warp` or `direct`;
 it is an intention, and the probe's measurement of the same thing is what `uv show` prints beside it.
 
+`traffic` is the node's own account of its byte budget, sent only when the answer declared
+`traffic_reports` — the server's decoder refuses a key it does not know, so a node does not break its
+sync over a field its server has not learned yet:
+
+```json
+{"traffic": {"used": 5530831, "cap": 3221225472, "mesh_used": 0, "mesh_cap": 2147483648,
+             "period_end": "2027-01-01T00:00:00Z", "limited": false}}
+```
+
+`limited` is the node's verdict and `scope` says what tripped it, `full` or `mesh`. The server stores the
+report as the node's latest account and reads two things from it: `uv show` prints the numbers, and a node
+that reported `limited` is left out of every peer set and every subscription until a later report says
+otherwise. A node without a budget sends an empty report rather than silence, which is how a limit an
+operator removed gets cleared. The server never decides a cap: a node that stops reporting keeps whatever
+it last said.
+
 `transports` is what the node serves, and it is what decides which links its participants get. `kind`
 names a client-facing transport (`vless` for the TLS profile, `hysteria2` for the QUIC one) and `version`
 says which shape of that kind's parameters the node speaks. A node that predates the field sends nothing,
@@ -321,9 +337,15 @@ Response `200 OK`:
   "next_sync_after": "2026-11-11T18:16:11Z",
   "mesh_generation": "9f3c1a2b4d5e7788",
   "server_version": "v0.6.0",
-  "min_agent_version": "v0.7.0"
+  "min_agent_version": "v0.7.0",
+  "traffic_reports": true
 }
 ```
+
+`traffic_reports` says this server reads the `traffic` field of the request. A node sends its budget from
+its next sync after seeing it, and a server that does not declare it is never sent the field — the decoder
+on the other side rejects unknown keys, and an upgraded node must not lose its sync to a server that has
+not been upgraded first.
 
 Two invariants matter more than the fields:
 

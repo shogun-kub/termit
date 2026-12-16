@@ -53,6 +53,7 @@ var scratchKeep = map[string]bool{
 	"lab-setup.md":     true, // how that lab is built from scratch, also local-only
 	"lab-termit.md":    true, // installing Termit on it, the way a participant would
 	"prod.md":          true, // the production mesh: coordinates, versions, what was observed there
+	"upgrade-note.md":  true, // the message sent to participants when a release needs a different path
 	"prod_known_hosts": true, // its host keys, pinned by OpenSSH
 	"mn-admin.token":   true, // the lab's admin credential
 	"mn2-admin.token":  true, // the second server's, which the replication drills need

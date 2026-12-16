@@ -61,7 +61,7 @@ The remaining questions below are still open; the ones that matter before M1 are
 | Who may use it | The node's own device, its local devices and every peer — the same set the TLS profile accepts. The server's probe credential is in that set too, because a probe is a client. |
 | How the server learns about it | The node reports `transports` (`{kind, version}`) on every sync. Kinds are additive and forward compatible: an unknown kind is dropped, not refused. |
 | Permissions | The transport runs as its own user, `termit-hy`, which is the group of the certificate directory; the core's user cannot read the key. Its unit carries `CAP_NET_BIND_SERVICE` for UDP/443, no writable path, and `MemoryMax=256M`. |
-| The accepted advisory | **The record is stale, the code is not.** GO-2026-5288 on `vuln.go.dev` is `UNREVIEWED` and names no fixed version, so the build carries it on purpose: `deploy/vulnerabilities.json` still needs the entry for `govulncheck`. The advisory behind it, GHSA-9fw6-xgg2-mq9q, lists 2.8.1 as the last affected release and 2.8.2 as the fix, and this build pins 2.14.0; the node also never enables the sniffing the PoC needs. The memory cap turns an OOM into a restart of the transport alone. The entry's deadline (`0.8.0`, moved from `0.7.0` on 2026-11-24 when the record was still stale on a tree that was ready to tag) tracks the record's correction, not a module bump — deleting it early would turn the gate red for a finding the code cannot fix. |
+| The accepted advisory | **The record is stale, the code is not.** GO-2026-5288 on `vuln.go.dev` is `UNREVIEWED` and names no fixed version, so the build carries it on purpose: `deploy/vulnerabilities.json` still needs the entry for `govulncheck`. The advisory behind it, GHSA-9fw6-xgg2-mq9q, lists 2.8.1 as the last affected release and 2.8.2 as the fix, and this build pins 2.14.0; the node also never enables the sniffing the PoC needs. The memory cap turns an OOM into a restart of the transport alone. The entry's deadline (`0.8.2`, moved from `0.7.0` to `0.8.0` on 2026-11-24, to `0.8.1` on 2026-11-28, and to `0.8.2` on 2026-12-16 when the owner published `0.8.1` with the record still stale) tracks the record's correction, not a module bump — deleting it early would turn the gate red for a finding the code cannot fix. On 2026-12-16 the correction was requested from both sources: `HyNetworks/hysteria#1754` for the advisory's patched version and `golang/vulndb#7154` for `fixed: 2.8.2`. |
 | Client-side fingerprint | Not a node setting. The profile's uTLS fingerprint is what a client offers, and fragmentation is a client-side mask; a node can only choose what it presents (its own certificate, the decoy behind masquerade). |
 
 ---
@@ -356,6 +356,17 @@ disguise than one that answers.
 **Q9.1** Traffic accounting / limits / expiry: out of scope for v1?
 **Rec** Out of scope; Xray stats API kept available for later.
 **Why** The concept has no quota; adding it later touches the probe and the DB.
+**Decided 2026-12-08: in scope, per node, two caps.** The owner made a traffic cap a goal
+(`DESCRIPTION.md` §2, goal 7); the design is `IMPLEMENTATION_PLAN.md` §5.2.2. A full cap on interface
+bytes and a mesh cap on the bytes of the users that arrived through sync — the node's own devices are
+not mesh users and count against the full cap only. The mesh cap is no lower than half the full cap
+and no higher, and when it trips the mesh users stop while the owner's devices keep the rest; the
+full cap stops everyone. The floor stops a node from taking a mesh's exits while reserving most of its
+own plan for its owner. Expiry and billing stay out, and this is a quota with a period, not per-second
+rate limiting.
+**Numbers, 2026-12-14:** the period is the calendar month with a start date and the resident time zone;
+the reserve under the full cap is a configuration value in bytes, 5 GiB by default; the half-of-full
+floor is a hard rule, not a setting.
 
 **Q9.2** Notifications to the UV owner on state change (blocked/unblocked/unavailable): email,
 Telegram bot, or just `termit-uv status`?

@@ -277,6 +277,73 @@ and reads the server's `healthz`, which carries a digest of the mesh: when the m
 joined, left, was blocked or moved) it syncs at once, so a new node appears everywhere within one
 interval. You do not need a timer of your own; the systemd units are installed by `termit-uv init`.
 
+## A byte budget
+
+A monthly plan ends a node the day its bytes run out, usually without warning. Termit can stop proxying
+before that: it counts what crosses the node's interface, keeps a reserve under the cap, and serves again
+when the period turns over.
+
+The count is the node's interface traffic in the direction you choose — egress by default — so SSH,
+ACME, the decoy and the sync are inside it. That is what a provider bills, and it is why the reserve
+exists.
+
+```yaml
+# /etc/termit/uv/config.yaml
+traffic:
+  cap: 900GiB          # what the plan allows
+  mesh_cap: 600GiB     # the part of it the mesh may pull; at least half of cap
+  reserve: 5GiB        # kept free under cap; a tenth of cap when the cap is small
+  period_start: 1      # the day of the month the plan renews, 1 to 28
+  direction: egress    # egress, ingress or both
+  interface: eth0      # default: the interface that holds the default route
+```
+
+Only `cap` is required. `mesh_cap` defaults to the whole cap, `reserve` to five gibibytes or a tenth of a
+smaller cap, `period_start` to the first of the month, `direction` to `egress`, and the interface to the one
+holding the default route. Sizes accept `KiB`, `MiB`, `GiB`, `TiB` and plain bytes.
+
+The agent reads the file at startup, so restart it; the first sample then asks the core for the
+counters the mesh share needs. `status` gains one line, and this one comes from a node with a 3 GiB
+cap:
+
+```bash
+systemctl restart termit-uv-agent
+termit-uv status
+```
+
+```
+traffic:      5.3 MiB of 3 GiB used (256 MiB kept free), ends 2027-01-01; mesh 0 B of 2 GiB
+```
+
+Two caps, two different things:
+
+| Reached | Stops | Keeps serving |
+|---|---|---|
+| `mesh_cap` | the mesh's clients — the credentials other nodes hand to their users | your own devices (`termit-uv device add`) and the server's probe |
+| `cap` − `reserve` | every proxied client, your own devices included | the server's probe, so the node stays checked and still reports |
+
+The same node with a deliberately tiny cap, which is how the acceptance test reaches the limit in a
+minute:
+
+```
+traffic:      cap reached: 1.2 MiB of 400 KiB; proxying is off until 2027-01-01
+```
+
+Nothing is throttled. A client of a capped node is removed from the core, so its next connection fails at
+once instead of crawling. The node stays limited until the period turns over, or until you raise the cap
+above what has been used and restart the agent. The server learns the verdict at the node's next sync and
+drops the node from every peer set and every subscription, so the mesh stops offering a link that answers
+nothing.
+
+`termit-uv status --json` carries the same numbers under `traffic` — `cap`, `mesh_cap`, `reserve`, `used`,
+`mesh_used`, `direction`, `interface`, `period_start`, `period_end`, `limited` — for a dashboard that
+should alert before the plan ends rather than after.
+
+The budget is not per-user accounting and not billing: the mesh cap measures the bytes of the credentials
+the node hands out, and the full cap measures the interface. One consequence is worth knowing: a cap
+stops proxying, not SSH. A plan that SSH and the daily sync would spend on their own runs out whatever
+the cap says.
+
 ## Command reference
 
 | Command | What it does | Main flags |

@@ -50,6 +50,7 @@ type jsonStatus struct {
 	SyncFailures    int            `json:"sync_failures,omitempty"`
 	SelfCheck       *jsonSelfCheck `json:"self_check,omitempty"`
 	Warp            jsonWarpStatus `json:"warp"`
+	Traffic         *jsonTraffic   `json:"traffic,omitempty"`
 }
 
 // jsonWarpStatus is the egress as the last self-check saw it. It is a report, not a live probe:
@@ -185,6 +186,10 @@ the last install run. Secrets are shown as sha256 prefixes only.`)
 		out.SelfCheck = self
 	}
 	out.Warp = describeWarp(cfg, node.LastSelfCheck)
+	if cfg.Traffic != nil {
+		report := describeTraffic(cfg, node, a.now())
+		out.Traffic = &report
+	}
 	if last := journal.Last(); last != nil {
 		out.LastRun = last.Result
 		out.LastRunAt = &last.StartedAt
@@ -276,6 +281,9 @@ the last install run. Secrets are shown as sha256 prefixes only.`)
 			line += " (" + out.Warp.Detail + ")"
 		}
 		fmt.Fprintf(a.stdout, "warp:         %s\n", line)
+	}
+	if out.Traffic != nil {
+		fmt.Fprintf(a.stdout, "traffic:      %s\n", describeTrafficLine(*out.Traffic))
 	}
 	if out.SelfCheck != nil {
 		state := "ok"

@@ -3,10 +3,10 @@
 ## 1. How to read this document
 
 Companion to [`DESCRIPTION.md`](DESCRIPTION.md). This document is ordered by implementation order:
-what shipped long ago first, then the current release, then what is not implemented. For each release it
-says what shipped and why, keeps the design notes that belong to it, and records what a lab or production
-pass observed. The decisions and the risks we are buying down are kept in the sections a reader needs while
-working (§7).
+what shipped long ago first, then `0.8.0` and `0.8.1` — what they carried, what is left for `0.8.2`, and
+what is parked. For each release it says what shipped and why, keeps the design notes that belong to it,
+and records what a lab or production pass observed. The decisions and the risks we are buying down are
+kept in the sections a reader needs while working (§7).
 
 It is a working record, not the changelog for the people who run Termit — that is
 [`CHANGELOG.md`](../CHANGELOG.md) — and not the design: [`DESCRIPTION.md`](DESCRIPTION.md) is that, and a
@@ -2275,7 +2275,7 @@ instead of warning about the node's own address, and `init --hysteria` prints it
 answers `200`, `doctor` 20 ok and `in sync: 5 client(s), 3 peer(s)`. The `0.6.0` binary still prints the old
 probe warning during `init` — the fix ships in `0.7.0`.
 
-## 4. Current release: 0.7.0
+## 4. Previous release: 0.7.0
 
 ### 4.1 The scope and the order it lands in
 
@@ -2498,16 +2498,18 @@ certificates, the keys and the client links stayed, `doctor` ended `ok`, and the
 after the nodes synced. That run also settled the shape of the page: 0.6.0 has no `update`/`upgrade`, so
 the jump to 0.7.0 is the scripts', and the commands the release adds are what a 0.7.0 mesh uses after it.
 
-## 5. Not implemented yet
+## 5. 0.8.0, 0.8.1 and what is left
 
-Everything after `0.7.0` is postponed — with one exception, already on `dev` (§5.1.3): understood and
-wanted, and nothing shipped depends on it. Each item names the rule that keeps it out and what it depends
-on, so nobody re-discovers the reason from scratch.
+`0.8.0` shipped on 2026-12-07 and was promoted on 2026-12-08 (§5.2.8); `0.8.1` shipped on 2026-12-16 and
+carries the byte budget (§5.2.2). This chapter keeps the scope each was planned with and what it actually
+carried (§5.1, §5.2), then the combined box left for `0.8.2` (§5.2.3) and the parked items with the
+condition that un-parks each (§5.3). Everything here names the rule or the decision behind it, so nobody
+re-discovers it from scratch.
 
 ### 5.1 Small items folded into 0.8.0
 
-There is no `0.7.1`: the next release is `0.8.0`, so the three small items that stood here land in it
-instead of a patch line. One is already on `dev` (§5.1.3). The other two — the parameters inside the
+There was no `0.7.1`: the three small items that stood here landed in `0.8.0` instead of a patch line.
+One shipped on `dev` first (§5.1.3). The other two — the parameters inside the
 profile envelope and the family on the MASQUE transport — moved to §5.3.2 and §5.3.3 on 2026-11-27:
 neither was blocked by anything in this repository.
 
@@ -2530,10 +2532,28 @@ What was dropped, and why it stays dropped: "UV refuses to run" is a refusal key
 and it can strand a node that is otherwise healthy — the case `doctor` reports, not one it should enforce.
 A node below the floor is a node to upgrade, and the mesh keeps working meanwhile.
 
-### 5.2 0.8.0
+### 5.2 0.8.0's scope: what it carried and what stayed out
 
-The next feature release. The order below is the order they will be attempted; each names the constraint
-that keeps it out and what it depends on.
+The order below is the order the items were attempted; each names the constraint that kept it out and what
+it depends on.
+
+**Before the two that stayed out, the gate.** `deploy/vulnerabilities.json` carried `GO-2026-5288` with
+`must_be_gone_by: 0.8.1`, and `deploy/vulngate` refuses to cut any version at or past that deadline while
+the entry stands. Nothing in the tree clears it: the pinned module is already past the fix, and the record
+on `vuln.go.dev` is stale. `0.8.1` therefore started with a decision about that entry — a corrected
+record, an extension with new evidence, or a documented acceptance — rather than with a feature.
+
+**The correction requested, 2026-12-16.** Both sources were told: `HyNetworks/hysteria#1754` asks the
+advisory's maintainers to set the patched version of GHSA-9fw6-xgg2-mq9q to 2.8.2 (the fix is PR #1547,
+commit `1b6636af`, in `app/v2.8.2`/`core/v2.8.2` and absent from `v2.8.1`), and `golang/vulndb#7154`
+suggests `fixed: 2.8.2` for `github.com/apernet/hysteria/core/v2` and a review of the `UNREVIEWED`
+report. The gate entry stays until `govulncheck` stops reporting it. With the owner's decision to publish
+`0.8.1`, the deadline moved from `0.8.1` to `0.8.2` in the same commit while the record still had not
+changed.
+
+**The two items the release left.** Traffic limits (§5.2.2) shipped in `0.8.1` on 2026-12-16. The
+combined box (§5.2.3) is `0.8.2`: it changes the install and uninstall path of both binaries and waits on
+the decision §5.2.3 records.
 
 **What 0.8.0 actually carried, 2026-11-28.** Four of the six: §5.2.1 (a second management server in the
 mesh, with the ten lab drills green), §5.2.4 (the second vantage, including the `status` line and the
@@ -2765,15 +2785,41 @@ Nothing counts bytes today: MN knows a node answers checks and nothing else. VPS
 node can be suspended by its provider without warning — which removes a working exit and, because the
 next failed check is up to a day away, leaves peers pointing at a dead endpoint. A cap the node enforces
 itself keeps it reachable for SSH, ACME, sync and the decoy, and takes it out of rotation before the
-provider does. It is out because `DESCRIPTION.md` §3 lists traffic accounting and quotas as non-goals and
-§3.4.12 keeps rate limiting out; a quota is also a new state in the lifecycle, not a config flag.
+provider does.
+
+**A goal since 2026-12-08.** `DESCRIPTION.md` §3 listed traffic accounting and quotas as non-goals; the
+owner lifted that (§2, goal 7), so what is left is the design, not the argument. §3.4.12 still keeps
+per-second rate limiting out — this is a quota with a period, and the limiter stays where it was. What a
+quota still needs, besides the numbers, is a new state in the lifecycle: not a config flag.
+
+**Two caps, and the second is a slice of the first.** `traffic.cap` counts everything the interface
+carries; `traffic.mesh_cap` counts what the mesh pulls through the node — interface bytes and the
+per-user Xray counters of the clients that arrived through sync, the first two rows of the table below.
+The node's own devices (`termit-uv device add`, `local_users` in the state) share the inbound but are
+not mesh users, and their bytes count against the full cap only. The mesh cap may not be set below
+half the full cap, nor above it — a hard rule, not a setting — and the loader and `init` refuse
+either. An operator who advertises a node into the mesh and reserves most of the plan for their own
+devices is freeloading on everybody else's exits, and half the plan is the floor that makes a peer's
+contribution mean something. Equal caps are the default, a node that gives the mesh everything it can.
+
+The caps enforce differently, and that is the reason for having two. When the mesh cap trips, the mesh
+users are taken out of the running inbound — a hot update, the path a peer removal already takes — and
+the node leaves the peer set, while the owner's devices keep proxying on what is left of the plan: the
+owner paid for that share and the floor is what keeps it from being more than half. This is the one
+place where the meter overrides the sync answer, and the override is deliberate: the response still
+lists every mesh client, and the agent declines to program them while the cap holds, because the
+alternative is a client handed a node that is out of quota. When the full cap minus its reserve trips,
+every proxied user goes, mesh and local alike, because the provider charges them all to one plan;
+direct traffic, the decoy and the agent stay up either way. Both end in the same self-reported
+`limited` state, so the node leaves the rotation without looking failed, and the report names the cap
+and the group it stopped.
 
 The operator has to say what the provider bills; the node cannot know it:
 
 | source | counts | matches the bill | cost |
 |---|---|---|---|
 | interface, `/sys/class/net/<if>/statistics/{rx,tx}_bytes` | every byte, proxy or not | yes — what the hypervisor or veth counts | none; the interface is config (default: the default route's) |
-| Xray `stats` + `policy.system` | proxied bytes, per user if wanted | no — misses TLS/nginx overhead and retransmits | resets on restart; needs a persisted offset |
+| Xray `stats` + `policy.system` | proxied bytes, split by group: mesh users from sync, local users from `device add` | no — misses TLS/nginx overhead and retransmits | resets on restart; needs a persisted offset |
 | provider API | exactly the bill | exactly | one integration per provider, secrets, network calls — out of scope |
 
 Default to enforcing on interface **egress** (`tx_bytes`): proxy responses dominate it and most VPS bill
@@ -2784,27 +2830,66 @@ was the mesh rather than their own downloads.
 
 The awkward parts, which are the actual work:
 
-- **Period.** Billing months start on the provider's day, not the first: a day-of-month plus the resident
-  time zone, with a manual reset. A rolling 30-day window needs daily buckets; a calendar month needs one
-  counter and a start date.
+- **Period.** Decided 2026-12-14: the calendar month, with a start day-of-month and the resident time zone,
+  plus a manual reset — one counter and a start date, not thirty daily buckets. The rolling window is not
+  built.
 - **Headroom.** A cap at 100% leaves nothing for the agent, ACME or the owner's SSH, and those are
-  exactly what must never be cut. Stop proxying at a configured reserve below the limit; direct traffic
-  and the decoy stay up.
+  exactly what must never be cut. Stop proxying at a reserve below the limit; direct traffic and the decoy
+  stay up. Decided 2026-12-14: the reserve is a configuration value in bytes, 5 GiB by default, and it
+  belongs to the full cap — the mesh cap is a plain number, because direct bytes never count as mesh.
 - **Enforcement and state.** Peers must stop being handed the node, but the node must not look "failed".
   The honest shape is a new self-reported state (`limited`) — out of peers' configs like `blocked`, and
-  automatically `active` when the period resets, unlike `blocked`, which needs an unblock. That is a
-  state-machine change, and the reason this is not a small patch.
+  automatically `active` when the period resets, unlike `blocked`, which needs an unblock. The two caps
+  share it and the report names the one that tripped; the local action is the one described above, mesh
+  users dropped at the mesh cap and everyone at the full one. That is a state-machine change, and the
+  reason this is not a small patch.
 - **Lag.** Daily sync is too slow to report; enforcement is local, the report rides the next sync, and a
   one-minute local poll is plenty for a multi-GiB cap.
 - **Restarts and reboots.** Xray counters reset with the process; persist an offset and notice the reset
   (a counter below the last seen). Interface counters reset on reboot; persist a baseline and add the
   delta, treating a drop as a new baseline rather than negative traffic.
 
-Acceptance: on the lab, a 50 MiB cap stops proxying at the reserve while SSH, the decoy, ACME and the
-agent keep working; restarting the core does not lose the reported total; the next period returns the
-node to `active` with no operator action; the peer set drops it while limited and gets it back;
-`termit-mn status` shows the number and the period. This is a quota, not per-second rate limiting
+Acceptance: on the lab, a 50 MiB full cap and a 25 MiB mesh cap with one mesh client and one local
+device pulling: the mesh cap stops the mesh client at its number while the local device keeps
+proxying and the node leaves the peer set as `limited`; the full cap then stops the local device too,
+and SSH, the decoy, ACME and the agent keep working throughout; restarting the core does not lose the
+reported total; the next period returns the node to `active` with no operator action and both users;
+a mesh cap below half the full cap, or above it, is refused with the reason; `termit-mn status` shows
+both numbers, the period and the group that is stopped. This is a quota, not per-second rate limiting
 (§3.4.12).
+
+**Built on `dev`, 2026-12-14.** The configuration block with its sizes, floor and reserve; the meter
+over `/sys/class/net` with its arithmetic persisted in the state file and its reset handling; the
+period clock over `period_start`; the traffic line in `termit-uv status`; and the full cap's
+enforcement — at the cap minus the reserve the meter drops every client but the server's probe from
+the running core and asks for a cycle, which rewrites the file with that probe alone, and the period
+rollover clears the limit and hands the clients back. The mesh cap came with the counters it needs:
+the generated config turns on Xray's per-user statistics only when a budget is configured, so every
+other node's document stays byte-identical, and the meter sums the counters of the clients the applier
+names `peer-…`, which excludes the owner's own devices and the server's probe. At the mesh cap those
+clients leave the running core and the owner's devices keep serving; the core API being unreachable
+is an unknown, not a verdict, so the mesh cap stops nothing in that case.
+
+**The server learned it, 2026-12-14.** A sync answer now declares that it reads the report, and a node
+sends one from its next cycle: the numbers, the period's end and the verdict. The registry keeps the
+report in `uv_traffic` (schema 12) and leaves a node that reported a spent budget out of every peer set
+and every subscription until the node itself reports otherwise — a node whose budget the operator
+removed sends an empty report, so a stale limit cannot outlive its cause. `termit-mn uv show` prints
+the numbers. The report replicates like the rest of the registry: a `traffic` journal entry rides
+in the same transaction as the row, a snapshot carries the reports of the nodes the origin homes,
+and a node that leaves takes its report with it — a replica filters its peer sets the same way the
+home does. The report a replica accepted while the home was away lands like a direct one, which the
+replica test carries through the queue.
+
+**The lab, 2026-12-14.** The acceptance suite passes on the build (21 tests, the traffic drill among
+them), and the drill the feature needed most found five things the unit tests could not: a manual sync
+that neither sent the report nor learned that the server reads one, a budget that reached the meter but
+not the core configuration, an API without the service that answers for the counters, a canary that
+dialled with the credential the full cap had just removed — which rolled the limit back and left the node
+serving — and a removed budget that left the node serving the probe alone. `TestLabTrafficCap` walks the
+whole path in the gate: a cap already spent, the node refusing clients, the registry saying so, a witness
+dropping it, then all three undone. One gap is deliberate: nothing on the lab generates the mesh's own
+traffic, so the mesh cap is proved by unit tests and the lab proves the full one.
 
 #### 5.2.3 The MN and a node on one machine
 
@@ -2813,9 +2898,10 @@ its own TLS listener on `:443` and its ACME challenge listener on `:80` (`docs/O
 two- or three-person mesh that second box is the most expensive part of the deployment, and the natural
 request is one VPS that runs both binaries.
 
-It stays out of v1 because it is a topology change, not a packaging one: the invariants are written
-against "one process owns the ports and the certificate" (`DESCRIPTION.md` §11), and nothing here
-weakens them — but the ownership rule has to be decided first.
+**Next release, `0.8.2`.** The owner scheduled this item for `0.8.2` on 2026-12-16. It is a topology
+change, not a packaging one: the invariants are written against "one process owns the ports and the
+certificate" (`DESCRIPTION.md` §11), and nothing here weakens them — but the ownership rule has to be
+decided first.
 
 Constraints, in the order they decide the design:
 
@@ -3092,6 +3178,53 @@ operator disabled is the exception, because the operator disabled the node and n
 real, the 404 is marked benign at the source, and the client is left alone. That is the trade a node
 already makes with a wrong `proxy path`, the ban is bounded, and a fresh link is the fix.
 
+#### 5.2.8 The 0.8.0 passes
+
+**2026-12-07.** `v0.8.0` was tagged on `3ccadf9`, the merge of `release/v0.8.0` into `main`, and published
+as a pre-release. All four lab machines then took it from the published artifacts, not from a local build:
+`mn.sh --version v0.8.0` on the server (archive verified against the release's `SHA256SUMS`), `uv.sh
+--version v0.8.0` on `termit-uv1` as an upgrade over a dev build with the identity kept, and a clean
+install on `termit-uv2` and `termit-uv3` (`uninstall --purge`, then the same script with an invite). Every
+host reports `v0.8.0 (commit 3ccadf9)`.
+
+What the mesh did: three nodes active, each with two peers and four clients after one agent cycle; the
+subscription rendered as three `vless://` links, one per node, and a sing-box profile that carried two
+hysteria2 outbounds once `uv2` took `init --hysteria`; `uv check now` returned `check_ok` on all three; all
+three reported `warp ok via 104.28.222.16` on hosts without `/dev/net/tun`, which is the in-core transport
+doing what it was chosen for; the client page on `uv1` showed «Прокси-сеть (2)» with all three names.
+
+The surfaces this release introduced, on the published build: the server's refusal log wrote a line per
+refused request from a remote source and skipped loopback by design, with `/sub/` redacted; rotating
+`uv3`'s subscription twice left the first link at `404` and the second at `200`; a blocked node's link
+still answered `200`, which is the documented exception, because the operator disabled the node and not
+its users, and the reason the 404 for a pending or removed node is marked benign; a node whose token was
+rotated picked the new URL up at the next cycle and rebuilt its page from it.
+
+Not proved here: the ban ladder itself. `inet termit_mn` belongs to the firewall command, so the ladder
+needs `firewall on` on the host, and this pass left the host firewall as installed.
+
+**2026-12-08.** The production server took the release first: `mn.sh --version v0.8.0` over 0.7.0,
+registry backed up to `termit-20261208T054027Z.tar.gz`, schema migrated 6 → 11, seven active nodes and
+the certificate intact, and `uv check now` on a 0.7.0 node answered `check_ok`, so the mixed mesh
+works. The owner then removed the pre-release flag, which moved `releases/latest` to `0.8.0` with the
+production nodes still on 0.7.0; §8 of `docs/RELEASE.md` asks for that pass on the nodes, and it is the
+next step. The first one met the layout change head-on: `termit-uv upgrade` on a 0.7.0 node stops at
+`the release's SHA256SUMS lists no termit-uv_v0.8.0_linux_amd64`, so that hop is the installer, and
+`docs/guide/updating.md` now says so.
+
+The nodes this workstation can reach took it the same day: `gn` (the owner had already run the
+installer; it was checked here), `then5` and `then4`, each with `sh uv.sh --version v0.8.0
+--no-enroll`. All three had been on 0.7.0 and met exactly that change. Each converged with five
+steps `ok` and thirteen `present`, kept its identity, certificate, Hysteria2 transport and firewall
+table, and came back as `termit-uv v0.8.0 (3ccadf9)`. `doctor` said `firewall ok` on the two that
+carry the table, `warp status` reported the MASQUE sidecar on `then5` and `then4` with exits in
+Helsinki and Warsaw, `gn` exited through `104.28.218.38`, and the server probed all three with
+`check_ok`. One `termit-uv agent --once` per node was needed to move the `AGENT` column to
+`v0.8.0`: the sync that `init` performs runs before the new agent starts.
+
+Four more nodes in the registry are other people's machines. This workstation holds no key for
+them, so they stay on 0.7.0 until their owners take the note, and the pass is open rather than red.
+
 ### 5.3 Parked
 
 Understood, wanted, and out of every release's scope: each is waiting for a user or for something outside
@@ -3141,7 +3274,7 @@ and `NodeTransports(hysteria, renderings...)` fills it in. `TransportVersion` wa
 the field is in the answer, which is the side the protocol says may grow freely, so an older server
 ignores it and an older node keeps meaning what it always meant. What remains is the rest of a parameter
 set nobody has asked for yet — the XHTTP mode, ALPN and mux are still constants, and each of them waits
-for a consumer the way this field did.
+for a consumer the way this field did. The mode has its own entry (§5.3.4).
 
 #### 5.3.3 The family on the MASQUE transport
 
@@ -3160,16 +3293,70 @@ either, because it hands each connection to a SOCKS5 proxy as a name or an addre
 that proxy picks. Un-parks when `usque` grows the flag, or when the core can express the rule without asking
 it (§3.8.2).
 
+#### 5.3.4 The other XHTTP modes
+
+The mode is the literal `packet-up` in one constant (`internal/proto/profile.go`), and that value is
+enforced wherever the mode appears: the URI builder writes it, `ParseVLESSUrl` refuses any other mode by
+name, the core's inbound carries it (`xhttpSettings.mode`), the prober dials with it, and the sync answer
+sends it to nodes. Five places for one string is why it is a constant, and why a mode per node is the
+envelope of §5.3.2, not a flag.
+
+`auto` and `stream-one` are HTTP/2-shaped and fail behind nginx's HTTP/1.1 upstream (S3, measured again
+against the real vhost in November 2026); `auto` also leaves the client's shape to whichever HTTP version
+the connection negotiates. `stream-up` is the one worth a second look: the upload leaves as one long-lived
+streamed body instead of many POSTs, so a filter that dislikes the request shape, or a path where
+per-request cost dominates, could prefer it. The vhost already sets `proxy_request_buffering off`, so the
+hop is not obviously the blocker; whether a stream-up upload survives it has not been measured. The tuning
+that goes with a mode (`scMaxEachPostBytes`, `scMinPostsIntervalMs`) rides in the link's `extra`, which the
+node never reads, so it would change with the mode and not with the inbound.
+
+Offering another mode therefore starts at the parser, which refuses a mode it does not know, then the
+constant, the generator, the probe and the client matrix: a stock app that does not implement the mode gets
+a link it cannot use, and the subscription has no per-client way to avoid that (§5.2.6 renders one link per
+transport).
+
+Un-parks when a measurement on a real path shows `packet-up` losing — a blocked request shape, or a
+per-request cost that dominates — or when a client the owner needs implements only another mode.
+
+#### 5.3.5 A container release
+
+A published image that gives somebody a node, and later a server, without a Debian box to install onto. It
+is not started, and the point of writing it down now is the question the image forces: which parts of the
+product are about the machine rather than the tunnel, and therefore must not be in it.
+
+What the host owns today, and what a container would have to give up or take over:
+
+1. **The firewall.** `termit-uv firewall` writes an nftables table, a rollback timer and a boot unit; inside
+   a container that means `--privileged` or managing the host's rules from outside. Neither is acceptable,
+   so the image ships the node without that command and says the host firewall is the host's.
+2. **The units.** The product is two systemd units per role. In an image the container entrypoint becomes
+   the supervisor, and the unit files stay for the bare-metal install; the two paths must not drift.
+3. **Ports and certificates.** `:80` and `:443` are the node's, nginx owns them, and ACME needs the webroot
+   reachable from outside. A container either binds the host's ports or sits behind the host's proxy, and
+   the second changes who renews the certificate.
+4. **WARP.** The `wireguard` transport needs `/dev/net/tun` and a host route the core manages; the `proxy`
+   transport needs a sidecar the image would have to run. Without either, an image is a node that cannot
+   hide its address.
+5. **State.** `/etc/termit`, `/var/lib/termit`, `/var/www/termit` and `/run/termit` become volumes, and an
+   upgrade must never recreate them: the identity and the certificate live there.
+6. **`uninstall --purge` and the upgrade path.** Both assume they own the machine. In an image they own the
+   container, and the host's data is whatever the operator mounts.
+
+Un-parks when a participant who does not run Debian asks for one, and the answer to items 1-4 is written
+down as a decision rather than a flag. The first slice is a node image with the firewall and the units out,
+state on a volume, and the host's nginx holding the ports.
+
+
 ## 6. Explicitly deferred (post-v1)
 
 v0.5.0 took part of this list back off it (§3.6); everything here without a corresponding item stays deferred.
 
 - Other xray-core protocol kinds; MTProto (§3.6.1). REALITY and Shadowsocks were dropped on 2026-11-22, with
   the reasons recorded in §3.6.1; Trojan was considered and left out there too.
-- Multi-vantage probing (§5.2.4); federation between independent MNs; MN replication in one mesh
-  (§5.2.1); node reputation.
+- Federation between independent MNs; node reputation. Multi-vantage probing (§5.2.4) and replication
+  in one mesh (§5.2.1) shipped in `0.8.0` and are no longer deferred.
 - One machine running both the MN and a node (§5.2.3).
-- Web admin UI; traffic accounting and quotas (§5.2.2); Telegram bot.
+- Web admin UI; Telegram bot. Traffic accounting and quotas left this list on 2026-12-08 (§5.2.2).
 - IPv6-only nodes; non-Debian distributions (an explicit portability milestone, not a side effect).
 - Hot certificate reload without a restart (depends on Xray capabilities).
 
@@ -3240,6 +3427,8 @@ self-signed chain is why `acme.skip_tls_verify` exists.
 
 ### 7.5 Estimated effort
 
+The v1 milestones as they were planned; the work in §5.2.2 and §5.2.3 is not estimated here.
+
 | Milestone | Ideal days | Cumulative |
 |---|---|---|
 | M0 spikes + scaffolding | 3–5 | 3–5 |
@@ -3274,7 +3463,7 @@ path cooperate.
 | R4 | Daily convergence means up to 24 h of stale peers | High (by design) | Low | documented; `termit-mn check now` + admin CLI for urgent cases; sync interval configurable |
 | R5 | Let's Encrypt path untested in the LAN lab | High | Medium | Pebble covers the ACME code path; the real-domain pass gates promoting a release out of pre-release, and the workflow publishes pre-release until it is done |
 | R6 | MN compromise or DB theft exposes all pair credentials | Low | Critical | master key can live outside the DB; backups encrypted by the operator; threat model documented |
-| R7 | Scope creep toward a panel/quota/billing product | High | Medium | non-goals list is explicit; v1 API stays minimal |
+| R7 | Scope creep toward a panel/quota/billing product | High | Medium | the non-goals list is explicit; the one exception is the per-node cap (§5.2.2), scoped there and nowhere else; v1 API stays minimal |
 | R8 | Dependency churn (SQLite, ACME, xray-core pinning) | Medium | Medium | pin versions + checksums, `govulncheck`, small module graph |
 | R9 | Development host has no Go/Docker and targets Linux | High | Low | M0.1 installs the toolchain; cross-compile; lab machines are the runtime |
 | R10 | Decoy templates look fake | Medium | Medium | user supplies the inspiration source; generator is pluggable; `termit-uv renew-site` iterates |

@@ -82,6 +82,7 @@ var (
 	versionPattern   = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+$`)
 	digestPattern    = regexp.MustCompile(`^[0-9a-f]{64}$`)
 	templatePattern  = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
+	interfacePattern = regexp.MustCompile(`^[A-Za-z0-9_.:-]{1,15}$`)
 	emailLocalMaxLen = 320
 )
 
@@ -115,7 +116,9 @@ type Config struct {
 	Profile Profile `yaml:"profile,omitempty"`
 	// Security is off by default in every part; see Security.
 	Security Security `yaml:"security"`
-	Paths    Paths    `yaml:"paths"`
+	// Traffic is the node's byte budget; absent means no meter. See Traffic.
+	Traffic *Traffic `yaml:"traffic,omitempty"`
+	Paths   Paths    `yaml:"paths"`
 }
 
 // Profile is how the node serves its profile to clients. One flag today, because one alternative
@@ -518,6 +521,9 @@ func (c *Config) Validate() error {
 		problems = append(problems, errors.New("warp.restart_every applies to the wireguard and usque transports"))
 	}
 	problems = append(problems, c.Security.validate()...)
+	if c.Traffic != nil {
+		problems = append(problems, c.Traffic.validate()...)
+	}
 	problems = append(problems, c.Paths.validate()...)
 	if c.Hysteria != nil {
 		problems = append(problems, c.Hysteria.validate()...)

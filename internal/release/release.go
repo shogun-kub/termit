@@ -67,7 +67,10 @@ func Fetch(ctx context.Context, client *http.Client, base, component, version, a
 	}
 	want, err := checksumFor(string(sums), archive)
 	if err != nil {
-		return nil, err
+		// A release from before 0.8.0 published the binaries loose, and a client that followed the server
+		// across that change cannot read the new directory: name the way out instead of only the miss.
+		return nil, fmt.Errorf("%w; if %s publishes the binaries another way, install it with uv.sh --version %s",
+			err, version, version)
 	}
 	body, err := get(ctx, client, base+"/"+version+"/"+archive)
 	if err != nil {

@@ -149,6 +149,14 @@ type Applier struct {
 	Unit string
 	// Hot, when set, applies the client diff to the running core without restarting it.
 	Hot HotUsers
+	// Limited is the meter's verdict and Scope what tripped it. At the full cap the node serves
+	// nobody but the server's probe; at the mesh cap it keeps the owner's own devices and drops the
+	// mesh's clients. Both come from the node's own state, not from the answer.
+	Limited bool
+	Scope   string
+	// UserStats turns on the core's per-user counters, which the meter needs to tell the mesh's
+	// bytes from the owner's own devices. It is on whenever a traffic budget is configured.
+	UserStats bool
 	// Canary, when set, proves the new client set carries traffic before Apply reports success.
 	Canary CanaryCheck
 	// Warp is the egress the generated config must keep. The daily reconcile regenerates the whole
@@ -182,6 +190,24 @@ type Result struct {
 // desired is the client set the core must end up with: the owner, the local devices, the server's probe
 // credential and one pair credential per peer.
 func (a Applier) desired(answer proto.SyncResponse, local []state.LocalUser) map[string]string {
+	if a.Limited {
+		// A node at its cap serves only the server's probe: the check keeps proving it reachable
+		// while every other client is out of rotation. At the mesh cap the owner's own devices stay:
+		// their share of the plan is what the floor leaves them.
+		desired := map[string]string{}
+		if answer.Self.ProbeUUID != "" {
+			desired[answer.Self.ProbeUUID] = probeEmail
+		}
+		if a.Scope == "mesh" {
+			if a.SelfUUID != "" {
+				desired[a.SelfUUID] = a.SelfEmail
+			}
+			for _, user := range local {
+				desired[user.ID] = localEmail(user)
+			}
+		}
+		return desired
+	}
 	desired := map[string]string{a.SelfUUID: a.SelfEmail}
 	for _, user := range local {
 		desired[user.ID] = localEmail(user)
@@ -189,7 +215,7 @@ func (a Applier) desired(answer proto.SyncResponse, local []state.LocalUser) map
 	// The probe credential is the server's own key to this node: it must keep working or the node
 	// drops out of the mesh at its next check.
 	if answer.Self.ProbeUUID != "" {
-		desired[answer.Self.ProbeUUID] = "probe@termit"
+		desired[answer.Self.ProbeUUID] = probeEmail
 	}
 	for _, peer := range answer.Peers {
 		desired[peer.UUID] = "peer-" + peer.ID + "@termit"
@@ -205,6 +231,7 @@ func (a Applier) spec(answer proto.SyncResponse, local []state.LocalUser) (xray.
 	spec.Path = a.Path
 	spec.Warp = a.Warp
 	spec.BlockBitTorrent = a.BlockBitTorrent
+	spec.UserStats = a.UserStats
 	spec.Hysteria = a.Hysteria
 	desired := a.desired(answer, local)
 	ids := make([]string, 0, len(desired))
@@ -384,14 +411,15 @@ func (a Applier) Apply(ctx context.Context, answer proto.SyncResponse, local []s
 		}
 	}
 
-	if a.Canary != nil {
+	canary := a.canaryFor(answer)
+	if canary != nil {
 		result.CanaryRan = true
-		if err := a.Canary.Check(ctx); err != nil {
+		if err := canary.Check(ctx); err != nil {
 			// A hot apply can leave a handler in a state only a restart repairs. The file already
 			// describes the intended set, so one restart is the cheap fix before a rollback.
 			if hot && a.Runner != nil && a.Unit != "" {
 				if restartErr := a.restart(ctx); restartErr == nil {
-					if again := a.Canary.Check(ctx); again == nil {
+					if again := canary.Check(ctx); again == nil {
 						return result, nil
 					}
 				}
@@ -401,6 +429,21 @@ func (a Applier) Apply(ctx context.Context, answer proto.SyncResponse, local []s
 		}
 	}
 	return result, nil
+}
+
+// canaryFor picks the credential the check dials with: the owner's, or the server's probe when the
+// full cap left the owner out of the set. A check that cannot use a credential the node serves would
+// fail on a correct configuration and roll the limit back.
+func (a Applier) canaryFor(answer proto.SyncResponse) CanaryCheck {
+	if a.Canary == nil {
+		return nil
+	}
+	if a.Limited && a.Scope == "full" && answer.Self.ProbeUUID != "" {
+		if swap, ok := a.Canary.(canaryWithCredential); ok {
+			return swap.WithUUID(answer.Self.ProbeUUID)
+		}
+	}
+	return a.Canary
 }
 
 // applyHot reconciles the running core through its API and proves the result from the core's own

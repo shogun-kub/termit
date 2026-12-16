@@ -43,6 +43,11 @@ every line it may print. The rotation cannot be undone — it leaves the lab's e
 which is what a rotation is. The split-merge drill ends with the node handed back by an operator: the merge
 picks the higher home term and the loser stops writing, but nothing moves a node home by itself.
 
+The traffic drill (`TestLabTrafficCap`) gives one node a cap it has already spent, waits for it to stop
+serving, for the registry to say so and for a witness node to stop offering it, then removes the budget
+and waits for all three to undo themselves. It keeps a copy of the node configuration it replaced, so a
+run that died halfway heals on the next one.
+
 ## 2. Coordinates and credentials
 
 Concrete coordinates for this machine live in the gitignored `.spike-out/lab.md`; the key is a PuTTY
@@ -80,3 +85,17 @@ lab's egress and GitHub's release CDN hand out TLS and read timeouts that do not
 worker listened but whose SOCKS handshake timed out is the usual shape — and a single re-run tells that
 apart from a defect for the price of three minutes. Only a failure that repeats is a bug; quote both runs
 when it does.
+
+## 5. When the certificates stop verifying
+
+The lab's CA mints a new root on every start, so a restart of the ACME server orphans every leaf the nodes
+already hold. The symptom is a probe that fails with `x509: certificate signed by unknown authority` while
+the node's own self-check still passes. Repair, in this order:
+
+1. Copy the CA's current root from the server to every host as
+   `/usr/local/share/ca-certificates/pebble-root.crt` and run `update-ca-certificates`.
+2. Run `termit-uv renew-cert --force` on every node: the old leaves chain to an intermediate the new root
+   does not sign.
+3. On the server, move `fullchain.pem` and `privkey.pem` out of the certificate directory and restart
+   `termit-mn`. It reissues at startup; plain renewal waits for the expiry margin and would not help.
+4. Run `termit-uv sync` on every node so the server stores the new pin, then `termit-mn check now <node>`.

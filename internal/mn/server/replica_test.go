@@ -81,7 +81,8 @@ func TestAReplicaServesTheLastStateAndQueuesTheReport(t *testing.T) {
 		t.Errorf("the snapshot recorded position %q, want the peer's journal tail", position)
 	}
 
-	body := `{"agent_version":"v0.7.1","transports":[{"kind":"hysteria2"}],"check":{"ok":true}}`
+	body := `{"agent_version":"v0.7.1","transports":[{"kind":"hysteria2"}],"check":{"ok":true},
+	         "traffic":{"used":500,"cap":400,"limited":true,"scope":"full"}}`
 	answer := syncing(t, newHandler(t, replicaDB), home.prefix, replicaAgentKey, body)
 	if answer.Code != http.StatusOK {
 		t.Fatalf("the replica answered %d: %s", answer.Code, answer.Body)
@@ -140,6 +141,15 @@ func TestAReplicaServesTheLastStateAndQueuesTheReport(t *testing.T) {
 	// the home records beside the TLS profile it renders for everyone.
 	if len(transports["uv_node"]) != 1 || transports["uv_node"][0] != proto.KindHysteria2 {
 		t.Errorf("the home records transports %v, want [%s]", transports["uv_node"], proto.KindHysteria2)
+	}
+	// The budget travels with the report too: a limit tripped while the home was away is the home's to
+	// keep, or the replica's peer sets would keep offering a node that refuses clients.
+	record, err := home.db.Traffic(ctx, "uv_node")
+	if err != nil {
+		t.Fatalf("the home did not record the budget: %v", err)
+	}
+	if !record.Limited || record.Scope != "full" || record.Used != 500 {
+		t.Errorf("the home records %+v, want the forwarded limit", record)
 	}
 }
 
