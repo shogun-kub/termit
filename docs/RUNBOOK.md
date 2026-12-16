@@ -218,7 +218,7 @@ new release is the one that knows what it needs. A converge that fails restores 
 by itself. If it says the server has not reported its version, run `termit-uv sync` first (or name
 the release: `--to vX.Y.Z`). The bootstrap script is the other short path — it installs the newest
 release, or the one `--version` names, and runs the same `init` (`vX.Y.Z` is a release tag —
-`v0.7.0`, for example):
+`v0.8.1`, for example):
 
 ```bash
 sh uv.sh --no-enroll                     # the newest release

@@ -475,7 +475,7 @@ with a stable `code` (`invite_invalid`, `pending_approval`, `check_failed`, `dns
 `rate_limited`, …).
 
 The compatibility floor is declared, never enforced. The operator may name the oldest node build the mesh
-supports — `min_agent_version` in the server's configuration, a plain release such as `v0.7.0` — and every
+supports — `min_agent_version` in the server's configuration, a plain release such as `v0.8.1` — and every
 sync answer then carries it. A node below the floor says so in `termit-uv status` and in the `doctor`
 report, and keeps serving: a refusal keyed on the server's word can strand a box that works, and the node
 is the side that can tell an old build from a broken one. The value is read at startup, like
@@ -527,7 +527,7 @@ Sync response shape (abridged; the whole set is in `internal/proto/sync.go`):
   "next_sync_after": "2026-11-10T07:31:00Z",
   "mesh_generation": "9f3c1a2b4d5e7788",
   "server_version": "v0.6.0",
-  "min_agent_version": "v0.7.0"
+  "min_agent_version": "v0.8.1"
 }
 ```
 
@@ -738,7 +738,7 @@ Two consequences of the target class:
 ### 13.2 UV install
 
 ```bash
-# the newest published release; --version vX.Y.Z (a tag, e.g. v0.7.0) pins one
+# the newest published release; --version vX.Y.Z (a tag, e.g. v0.8.1) pins one
 wget -q https://github.com/shogun-kub/termit/releases/latest/download/uv.sh
 sudo sh uv.sh --mn https://mn.example.com/6rfjdqfn5nno --domain node.example.com --invite ABCD-EFGH
 ```

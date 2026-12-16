@@ -105,8 +105,8 @@ curl.exe -sS -o NUL -w "%{http_code}\n" https://api.github.com/   # 000 plus the
 ```
 
 **Publishing a pre-release** is a `workflow_dispatch` of `release.yaml` on a `release/<version>`
-branch, `<version>` being what you are cutting — `release/v0.7.0`, for example (`docs/RELEASE.md` §2).
-`gh` is not installed here; with `gh` it is
+branch, `<version>` being what you are cutting — `release/v0.8.1`, for example (`docs/RELEASE.md` §2).
+If `gh` is available, the command is
 `gh workflow run release.yaml --ref release/vX.Y.Z -f publish_prerelease=true`. Without it, the same
 call from node is `.spike-out/release-run.js`, which dispatches, waits for the run and prints the
 release it published (`clean` keeps it; the script below is the same call if the file is ever lost):

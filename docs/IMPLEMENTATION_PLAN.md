@@ -30,9 +30,11 @@ final tag waits for that (§3.5.12); a purely local change may ship on CI and th
 
 **What "recorded" means.** A pass is recorded when this document carries a dated block naming the
 version that was installed and what was observed on the live hosts, the way §3.4.11, §3.5.15 and §3.8.2 are
-written. Until that block exists the release stays marked pre-release, and flipping the flag is a
-deliberate act that says the pass is done (§3.3.1). The record keeps what did not go well in the same place
-as what did: a measured number, a limit, a defect found late, or a sentence saying what is not proved.
+written. Every release is published with the pre-release flag first; removing the flag is a separate
+decision made afterwards, and a release may stay a pre-release. A published release is never rewritten,
+retagged or deleted, even if it contains critical bugs: the fix is a new release. The record keeps what did
+not go well in the same place as what did: a measured number, a limit, a defect found late, or a sentence
+saying what is not proved.
 
 **Milestone labels.** The records keep the plan's original milestone names — `M0.1`, `M4.3`, `M5-8` —
 because the prose around them refers to them and because renaming history would make the records lie. They
@@ -3141,19 +3143,6 @@ the client that cannot read XHTTP is the whole point; if a future core drops it,
 with it and a stock-sing-box client has no answer again. That is a reason to keep the client matrix
 in `OPERATIONS.md` §8.1 current, not a reason to remove it now.
 
-**Proved on the lab, 2026-11-28.** A node at `dev` regenerated its vhost and core config: the inbound
-listened on `127.0.0.1:8444` with the derived path, `nginx -t` accepted the location, and a real
-client — xray-core with a `ws` outbound through `termit-uv1.lan:443` — fetched
-`https://cp.cloudflare.com/generate_204` and got `204`, exactly as it did over XHTTP. The server
-stored `xhttp,websocket` for the node and the subscription carried both links, with
-`type=ws` and the same path nginx routes; a node still on the previous build kept its single link.
-
-One caveat, from the core's own log: `transport/internet/websocket` prints that WebSocket **is
-deprecated** and might be removed, urging XHTTP instead. It works in 26.11.9, and it stays because
-the client that cannot read XHTTP is the whole point; if a future core drops it, this rendering goes
-with it and a stock-sing-box client has no answer again. That is a reason to keep the client matrix
-in `OPERATIONS.md` §8.1 current, not a reason to remove it now.
-
 #### 5.2.7 Banning what hammers the server's URLs
 
 The server has the same ban engine as a node (`termit-mn guard`), but on the server it only ever counted
@@ -3355,7 +3344,6 @@ v0.5.0 took part of this list back off it (§3.6); everything here without a cor
   the reasons recorded in §3.6.1; Trojan was considered and left out there too.
 - Federation between independent MNs; node reputation. Multi-vantage probing (§5.2.4) and replication
   in one mesh (§5.2.1) shipped in `0.8.0` and are no longer deferred.
-- One machine running both the MN and a node (§5.2.3).
 - Web admin UI; Telegram bot. Traffic accounting and quotas left this list on 2026-12-08 (§5.2.2).
 - IPv6-only nodes; non-Debian distributions (an explicit portability milestone, not a side effect).
 - Hot certificate reload without a restart (depends on Xray capabilities).

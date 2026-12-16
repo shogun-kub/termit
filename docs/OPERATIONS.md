@@ -141,7 +141,7 @@ and the server has no `doctor` command to hide one in — because a status call 
 | Flag | Effect |
 |---|---|
 | `--domain` | the name the server answers on; required on a first install, read from the installed configuration on an upgrade |
-| `--version` | `vX.Y.Z` (a release tag, `v0.7.0` for example), or a `vX.Y.Zp1` build; **the newest published release by default** |
+| `--version` | `vX.Y.Z` (a release tag, `v0.8.1` for example), or a `vX.Y.Zp1` build; **the newest published release by default** |
 | `--email` / `--mode` / `--acme-ca` / `--acme-skip-tls-verify` / `--api-prefix` | passed to `termit-mn init` |
 | `--admin-token-out` | where `init` writes the admin token instead of printing it |
 | `--prober-version` / `--no-prober` | the probe worker's Xray-core release (default: the one the nodes run), or none |
@@ -589,7 +589,7 @@ sh uv.sh \
 
 | Flag | Effect |
 |---|---|
-| `--version` | the release to install, `vX.Y.Z` (a release tag, `v0.7.0` for example) or a `vX.Y.Zp1` build; **the newest published release by default** — `releases/latest` is followed for the tag, so a pre-release is never picked by accident |
+| `--version` | the release to install, `vX.Y.Z` (a release tag, `v0.8.1` for example) or a `vX.Y.Zp1` build; **the newest published release by default** — `releases/latest` is followed for the tag, so a pre-release is never picked by accident |
 | `--base-url` | release directory: an `https://` URL, a `file://` URL or a local path (a mirror, or a USB stick); a local one needs only `cp`, but it cannot answer "newest", so `--version` is required |
 | `--checksum-file` / `--sha256` | verify against a local `SHA256SUMS` or an explicit digest, for a private build |
 | `--no-warp` / `--warp selected --warp-selected …` | the WARP decision (`all` is the default) |
@@ -1301,7 +1301,7 @@ A release is one command, and CI runs the same one on a tag:
 go run ./deploy/release --version vX.Y.Z --out dist
 ```
 
-`vX.Y.Z` is the version being cut — `v0.7.0`, for example — and it is the branch, the tag and the
+`vX.Y.Z` is the version being cut — `v0.8.1`, for example — and it is the branch, the tag and the
 changelog heading at once.
 
 It cross-compiles both binaries for `linux/amd64` and `linux/arm64` with `CGO_ENABLED=0 -trimpath`, stamps
@@ -1337,15 +1337,15 @@ diff /tmp/a/<version>/SHA256SUMS /tmp/b/<version>/SHA256SUMS
 Publishing is a tag push on `main`, after the branch process in `docs/RELEASE.md` §1 has put a tested tree there:
 `.github/workflows/release.yaml` builds the directory, runs `sha256sum -c SHA256SUMS`, asserts `uv.sh` is
 executable and attaches everything to the GitHub release, `uv.sh` included — the install URLs in the
-documentation point at `releases/download/<version>/uv.sh`. The workflow marks the release
-`prerelease: true`; clearing that flag is the deliberate act that records the release's own production
-pass (`docs/IMPLEMENTATION_PLAN.md` §3.3.1 for `0.2.1`, §3.4.11 for `0.3.2`, §3.5.11 for `0.4.0`,
-§3.5.14 for `0.4.1`). Clearing the flag alone leaves `releases/latest` where it was: GitHub only moves that pointer
-when the release is edited with `make_latest` (`gh release edit <version> --latest`, or
-`make_latest: true` through the API), and until it moves `releases/latest/download/...` — the URL the
-guide installs from — still answers with the previous version. A maintainer
-can do the same by hand with `gh release create` and the files from `dist/<version>/`: the assets are plain
-files, so nothing depends on the workflow.
+documentation point at `releases/download/<version>/uv.sh`. The workflow publishes every release with
+`prerelease: true`. Removing that flag is a separate decision taken afterwards; it is never part of the
+tag, and a release may remain a pre-release. Clearing the flag alone leaves `releases/latest` where it
+was: GitHub only moves that pointer when the release is edited with `make_latest`
+(`gh release edit <version> --latest`, or `make_latest: true` through the API), and until it moves
+`releases/latest/download/...` — the URL the guide installs from — still answers with the previous
+version. A maintainer can do the same by hand with `gh release create` and the files from
+`dist/<version>/`: the assets are plain files, so nothing depends on the workflow. A published release
+is never rewritten, retagged or deleted, even if it contains critical bugs; the fix is a new release.
 
 Before that tag exists, a `release/<version>` branch is built by hand:
 `gh workflow run release.yaml --ref release/<version> -f publish_prerelease=true`. The workflow numbers the
