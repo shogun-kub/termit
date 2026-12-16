@@ -83,7 +83,7 @@ wget -q https://github.com/shogun-kub/termit/releases/latest/download/uv.sh
 sh uv.sh --wizard
 ```
 
-In these commands `vX.Y.Z` is a release tag — `v0.8.0`, for example.
+In these commands `vX.Y.Z` is a release tag — `v0.8.1`, for example.
 
 `wget` is part of a standard Debian 13 install; `curl -fsSLO <same URL>` works identically if you have
 it, and the installers themselves fetch with either.
@@ -140,8 +140,8 @@ trace, the owner's page reachable over TLS, and a phone app passing traffic thro
 `0.8.0` was published on 2026-12-08: the server and the three nodes this repository's owner holds
 took it that day, and [`docs/IMPLEMENTATION_PLAN.md`](docs/IMPLEMENTATION_PLAN.md) §5.2.8 records
 what was proved and what the registry still shows on 0.7.0.
-`0.8.1` is prepared on 2026-12-14 and waits for its own production pass: the registry migration
-11 → 12 reaches the production server before the tag does.
+`0.8.1` was published on 2026-12-16 with its production pass still outstanding, by the owner's decision:
+the registry migration 11 → 12 reaches the production server when the server takes the release.
 `v0.3.2` and its predecessors carry their own sections of the same changelog. See
 [what is planned](#what-is-planned).
 
@@ -188,9 +188,9 @@ No dates: the order is the order it will be attempted, and a release takes an it
 one is proved on production. The constraints behind each are in
 [`docs/IMPLEMENTATION_PLAN.md`](docs/IMPLEMENTATION_PLAN.md) §5.
 
-**Next release**
+**Next release — 0.8.2**
 
-One item is in flight:
+One item is scheduled:
 
 - **The server and a node on one machine.** Two boxes are the expensive part of a small mesh. One box must
   keep exactly one listener per port and one certificate per name; whose nginx owns `:443` is the open

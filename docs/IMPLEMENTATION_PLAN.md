@@ -3,11 +3,10 @@
 ## 1. How to read this document
 
 Companion to [`DESCRIPTION.md`](DESCRIPTION.md). This document is ordered by implementation order:
-what shipped long ago first, then the release before this one, then `0.8.0` — what it carried, what it
-left for the next release, and what is parked. For each release it
-says what shipped and why, keeps the design notes that belong to it, and records what a lab or production
-pass observed. The decisions and the risks we are buying down are kept in the sections a reader needs while
-working (§7).
+what shipped long ago first, then `0.8.0` and `0.8.1` — what they carried, what is left for `0.8.2`, and
+what is parked. For each release it says what shipped and why, keeps the design notes that belong to it,
+and records what a lab or production pass observed. The decisions and the risks we are buying down are
+kept in the sections a reader needs while working (§7).
 
 It is a working record, not the changelog for the people who run Termit — that is
 [`CHANGELOG.md`](../CHANGELOG.md) — and not the design: [`DESCRIPTION.md`](DESCRIPTION.md) is that, and a
@@ -2499,12 +2498,13 @@ certificates, the keys and the client links stayed, `doctor` ended `ok`, and the
 after the nodes synced. That run also settled the shape of the page: 0.6.0 has no `update`/`upgrade`, so
 the jump to 0.7.0 is the scripts', and the commands the release adds are what a 0.7.0 mesh uses after it.
 
-## 5. 0.8.0 and what is left
+## 5. 0.8.0, 0.8.1 and what is left
 
-`0.8.0` shipped on 2026-12-07 and was promoted on 2026-12-08 (§5.2.8). This chapter keeps the scope it was
-planned with and what it actually carried (§5.1, §5.2), then the two items it left and the condition that
-un-parks each (§5.3). Everything here names the rule or the decision that keeps it out, so nobody
-re-discovers the reason from scratch.
+`0.8.0` shipped on 2026-12-07 and was promoted on 2026-12-08 (§5.2.8); `0.8.1` shipped on 2026-12-16 and
+carries the byte budget (§5.2.2). This chapter keeps the scope each was planned with and what it actually
+carried (§5.1, §5.2), then the combined box left for `0.8.2` (§5.2.3) and the parked items with the
+condition that un-parks each (§5.3). Everything here names the rule or the decision behind it, so nobody
+re-discovers it from scratch.
 
 ### 5.1 Small items folded into 0.8.0
 
@@ -2537,16 +2537,23 @@ A node below the floor is a node to upgrade, and the mesh keeps working meanwhil
 The order below is the order the items were attempted; each names the constraint that kept it out and what
 it depends on.
 
-**Before the two that stayed out, the gate.** `deploy/vulnerabilities.json` carries `GO-2026-5288` with
+**Before the two that stayed out, the gate.** `deploy/vulnerabilities.json` carried `GO-2026-5288` with
 `must_be_gone_by: 0.8.1`, and `deploy/vulngate` refuses to cut any version at or past that deadline while
 the entry stands. Nothing in the tree clears it: the pinned module is already past the fix, and the record
-on `vuln.go.dev` is stale. The next release therefore starts with a decision about that entry — a
-corrected record, an extension with new evidence, or a documented acceptance — not with a feature.
+on `vuln.go.dev` is stale. `0.8.1` therefore started with a decision about that entry — a corrected
+record, an extension with new evidence, or a documented acceptance — rather than with a feature.
 
-**The next release is those two, and nothing else.** Traffic limits first: the design is understood
-apart from the numbers §5.2.2 asks for, the work is self-contained — one new state, one configuration
-block, one line in `termit-mn status` — and the lab can prove all of it. The combined box second: it
-changes the install and uninstall path of both binaries and waits on the decision §5.2.3 records.
+**The correction requested, 2026-12-16.** Both sources were told: `HyNetworks/hysteria#1754` asks the
+advisory's maintainers to set the patched version of GHSA-9fw6-xgg2-mq9q to 2.8.2 (the fix is PR #1547,
+commit `1b6636af`, in `app/v2.8.2`/`core/v2.8.2` and absent from `v2.8.1`), and `golang/vulndb#7154`
+suggests `fixed: 2.8.2` for `github.com/apernet/hysteria/core/v2` and a review of the `UNREVIEWED`
+report. The gate entry stays until `govulncheck` stops reporting it. With the owner's decision to publish
+`0.8.1`, the deadline moved from `0.8.1` to `0.8.2` in the same commit while the record still had not
+changed.
+
+**The two items the release left.** Traffic limits (§5.2.2) shipped in `0.8.1` on 2026-12-16. The
+combined box (§5.2.3) is `0.8.2`: it changes the install and uninstall path of both binaries and waits on
+the decision §5.2.3 records.
 
 **What 0.8.0 actually carried, 2026-11-28.** Four of the six: §5.2.1 (a second management server in the
 mesh, with the ten lab drills green), §5.2.4 (the second vantage, including the `status` line and the
@@ -2891,9 +2898,10 @@ its own TLS listener on `:443` and its ACME challenge listener on `:80` (`docs/O
 two- or three-person mesh that second box is the most expensive part of the deployment, and the natural
 request is one VPS that runs both binaries.
 
-It stays out of v1 because it is a topology change, not a packaging one: the invariants are written
-against "one process owns the ports and the certificate" (`DESCRIPTION.md` §11), and nothing here
-weakens them — but the ownership rule has to be decided first.
+**Next release, `0.8.2`.** The owner scheduled this item for `0.8.2` on 2026-12-16. It is a topology
+change, not a packaging one: the invariants are written against "one process owns the ports and the
+certificate" (`DESCRIPTION.md` §11), and nothing here weakens them — but the ownership rule has to be
+decided first.
 
 Constraints, in the order they decide the design:
 
