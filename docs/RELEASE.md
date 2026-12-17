@@ -108,8 +108,10 @@ anyone reads: they name the newest release, list what works, and say what does n
 both end to end against the release — the status line names this version and nothing later, every feature
 claimed is in this release and not the next one, no claim is unverified (a pass that was never recorded
 does not count), the quick-start commands run as written, "what is planned" is still planned and not
-described as shipped, and the two languages say the same thing. A release left the README naming a version two releases back: it is a
-five-minute read and the only document a stranger judges us by.
+described as shipped, and the two languages say the same thing. Align every guide or reference that
+names the current release to this version before the actual release, not after publication. A release
+left the README naming a version two releases back: it is a five-minute read and the only document a
+stranger judges us by.
 
 **4. Grep for the truth you just invalidated.** For every rename, removal or reversed decision, search the
 tree, not the diff: `rg 'warp\.family|status and doctor|§1[01]\.' docs README* AGENTS.md`. Every hit is
@@ -137,10 +139,11 @@ network half of `internal/uv/install` is not released on the lab's word: install
 production nodes, read `warp status`, the tunnel's exit and what a client actually sees, and record the
 pass. §5 above says what counts as recorded.
 
-**9. Make the versions agree.** Branch name, tag, `deploy/release --version` and the changelog heading are
-one version; `p<n>` continues from the existing tags, never resets; `--notes --since <last release>`
-prints every section since the last release, because the pre-releases in between were skipped by whoever
-installs this one. Print the notes and read them before publishing.
+**9. Make the versions and documentation agree.** Branch name, tag, `deploy/release --version`, the
+changelog heading and every document naming the current release are one version; `p<n>` continues from
+the existing tags, never resets; `--notes --since <last release>` prints every section since the last
+release, because the pre-releases in between were skipped by whoever installs this one. Print the notes
+and read them before publishing.
 
 **10. Run the gate deliberately.** `go run ./deploy/vulngate ./cmd/... ./internal/...`, then
 `go run ./deploy/release --version v<version> --notes`. It refuses while an accepted advisory names this
