@@ -18,8 +18,8 @@ import (
 
 const (
 	// hysteriaVersion is the pinned release of the QUIC transport.
-	hysteriaVersion = "2.14.0"
-	// hysteriaReleaseBase is a release directory. Hysteria's tags carry a path ("app/v2.14.0"), so the
+	hysteriaVersion = "2.14.1"
+	// hysteriaReleaseBase is a release directory. Hysteria's tags carry a path ("app/v2.14.1"), so the
 	// base includes it and the layout below stays <base>/v<version>/<asset>.
 	hysteriaReleaseBase = "https://github.com/apernet/hysteria/releases/download/app"
 )
@@ -27,8 +27,8 @@ const (
 // hysteriaAssets pins the release asset and its digest per GOARCH, taken from the release's
 // hashes.txt. A mirror cannot substitute a different binary because the digest is checked.
 var hysteriaAssets = map[string]archivePin{
-	"amd64": {Name: "hysteria-linux-amd64", SHA256: "fc25edff9948708cb00a4ff01f3bccde677660aca050133bb1ad46c6860362d2"},
-	"arm64": {Name: "hysteria-linux-arm64", SHA256: "e7c52241299fe85aba11e9d36e85d8d88ddbb5799ac0e33d272219d20e313bab"},
+	"amd64": {Name: "hysteria-linux-amd64", SHA256: "365d2ad2c8c3c5318930ed85f9ed2c204154af4159da327d44253f66fc200115"},
+	"arm64": {Name: "hysteria-linux-arm64", SHA256: "01dc94b66fbe0b59e8ccfcc9884bf86436f705aa85d5ad91b41e4392edc2ac18"},
 }
 
 // HysteriaHopFor is the core's loopback inbound for the transport, or nothing when it is off. The

@@ -21,7 +21,7 @@ const (
 	// usqueVersion is the pinned release of the MASQUE sidecar.
 	usqueVersion = "5.0.0"
 	// usqueReleaseBase is the release directory. The tag has no path component, unlike Hysteria's
-	// "app/v2.14.0", so the base stops at "download" and archiveSource appends "/v<version>".
+	// "app/v2.14.1", so the base stops at "download" and archiveSource appends "/v<version>".
 	usqueReleaseBase = "https://github.com/Diniboy1123/usque/releases/download"
 )
 
