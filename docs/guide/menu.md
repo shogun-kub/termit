@@ -184,6 +184,7 @@ Seven choices; `0` goes back up.
   rotation on half a mesh is worse than none)
 
 **Help** — every command and flag.
+
 ## What the menu does not offer
 
 Every command the help lists is reachable from the menu except the ones below. Each is either run by a

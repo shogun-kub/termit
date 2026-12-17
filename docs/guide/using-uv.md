@@ -22,7 +22,7 @@ is [the interactive menu](menu.md), and every entry prints the command it runs.
 ## Before you touch the box
 
 1. **Point DNS at it.** Create an `A` (and `AAAA` if you have IPv6) record for `node1.example.com`.
-   Certificate issuance and enrolment both depend on it, and enrolment compares the record with the
+   Certificate issuance and enrollment both depend on it, and enrollment compares the record with the
    address your request came from — so do this first, then wait for the record to resolve.
 2. **Free the ports.** A fresh Debian has nothing on 80/443; a box that already serves a site must be
    emptied of it first. `ss -lntp | grep -E ':(80|443) '` tells you.
@@ -154,7 +154,7 @@ Every link it shows carries both dialects of the fragmentation switch — Happ's
 `sb.tls.fragment=1`/`sb.tls.record_fragment=1`, which `podkop-engine` and the patched sing-box builds read
 from the URI — so the same link works in either client without being edited by hand.
 
-That is not universal: **Throne** and the Nekoray family it comes from parse neither, because they keep
+That is not universal: **Throne** and the NekoRay family it comes from parse neither, because they keep
 TLS fragmentation in their own settings — in Throne for Android it is *Edit profile → “TLS Client Hello
 fragment”* (a tri-state, default “Keep default”, beside “TLS record fragment”), or, once for everything,
 *Settings → Presets → “TLS Client Hello fragment”* with its implementation and size; on the desktop build
@@ -405,7 +405,7 @@ termit-uv migrate --relocate --domain node2.example.com
 ```
 
 `termit-uv init --relocate` keeps the agent key (it is the node's identity to the server), mints a fresh
-identity for the new name and does not enrol; `termit-uv migrate --relocate` asks the server to verify the
+identity for the new name and does not enroll; `termit-uv migrate --relocate` asks the server to verify the
 new address and swap the record. Peers pick the change up on their next sync.
 
 **Rebuild a box that died.** On the server, `termit-mn uv agentkey node1.example.com` prints the agent key

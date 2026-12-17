@@ -186,6 +186,7 @@ timer removes the table without needing SSH. If you are still in, `termit-uv fir
 §13.3 have the rules.
 
 ## 9. Upgrade
+
 Nodes and the server are separate binaries with separate records: upgrade the server first, then the
 nodes. Within `api_version: 1` the wire protocol is additive, so a mixed fleet keeps working.
 
@@ -251,6 +252,7 @@ you restart by hand and see `start-limit-hit`, run `systemctl reset-failed termi
 start again.
 
 ## 10. Backup and restore
+
 ### 10.1 The management server (backup and restore)
 
 `termit-mn backup` writes an archive containing the database, the configuration, the server's certificate
@@ -303,6 +305,7 @@ it to another machine and keep using it — two boxes with one identity fight ov
 `termit-uv init --relocate` for that case.
 
 ## 11. Uninstall
+
 On a node:
 
 ```bash

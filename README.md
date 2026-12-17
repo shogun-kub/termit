@@ -35,6 +35,7 @@ default — for participants whose network treats UDP better than it treats TCP.
 through the node's WARP tunnel, because it enters the same core rather than going around it.
 
 ## Documentation
+
 Start with the guide. It is written for the person installing a node, not for the maintainer, and there
 is a Russian version beside every page.
 
@@ -42,7 +43,7 @@ is a Russian version beside every page.
 |---|---|---|
 | [Quickstart](docs/guide/quickstart.md) | [Быстрый старт](docs/guide/ru/quickstart.md) | two machines to a working phone, the shortest path |
 | [How Termit works](docs/guide/overview.md) | [Как устроен Termit](docs/guide/ru/overview.md) | the idea, the diagrams, what you need, the order of installation |
-| [Using a node](docs/guide/using-uv.md) | [Как пользоваться узлом](docs/guide/ru/using-uv.md) | install, enrol, connect a phone, every command |
+| [Using a node](docs/guide/using-uv.md) | [Как пользоваться узлом](docs/guide/ru/using-uv.md) | install, enroll, connect a phone, every command |
 | [Running the server](docs/guide/using-mn.md) | [Как запустить сервер](docs/guide/ru/using-mn.md) | install, invite nodes, watch and manage them |
 | [The interactive menu](docs/guide/menu.md) | [Интерактивное меню](docs/guide/ru/menu.md) | doing all of it from a numbered menu instead of flags |
 | [Hardening a node](docs/guide/hardening.md) | [Защита узла](docs/guide/ru/hardening.md) | the host firewall, the ban engine and the blocklist, and the way back |
@@ -61,8 +62,6 @@ The reference documents go deeper, and assume you are comfortable with TLS, ACME
 | [`docs/RELEASE.md`](docs/RELEASE.md) | the release process and the checklist that runs before every tag |
 | [`docs/QUESTIONS.md`](docs/QUESTIONS.md) | decisions made, and the ones still open |
 | [`docs/IMPLEMENTATION_PLAN.md`](docs/IMPLEMENTATION_PLAN.md) | milestones, acceptance criteria, risks; why the releases look the way they do |
-| [`docs/IMPLEMENTATION_PLAN.md`](docs/IMPLEMENTATION_PLAN.md) | milestones, acceptance criteria, risks |
-| [`docs/QUESTIONS.md`](docs/QUESTIONS.md) | decisions taken and questions still open |
 | [`CHANGELOG.md`](CHANGELOG.md) | what each release changed — [`CHANGELOG.ru.md`](CHANGELOG.ru.md) is the same in Russian |
 | [`AGENTS.md`](AGENTS.md) | rules for anyone — human or agent — changing this repository |
 

@@ -10,7 +10,7 @@ This page explains the idea and the order of installation. Then:
 
 | Document | What it covers |
 |---|---|
-| [Using a node (termit-uv)](using-uv.md) | install a node, enrol it, connect a phone, every command |
+| [Using a node (termit-uv)](using-uv.md) | install a node, enroll it, connect a phone, every command |
 | [Running the server (termit-mn)](using-mn.md) | install the management server, invite nodes, watch them |
 | [The interactive menu](menu.md) | the same commands, chosen from a list, with the command line it runs printed for you |
 | [Hardening a node](hardening.md) | the host firewall, the ban engine and the blocklist — off until you ask |
@@ -97,7 +97,7 @@ from the internet; a box behind CGNAT cannot be a node.
 
 **Yes — the management server comes first.** A node can be installed on its own (`termit-uv init` needs no
 server), but it cannot *join* anything until the MN exists: the invite code is issued by the server,
-enrolment asks the server to verify the node, and the subscription URL that a phone uses is served by
+enrollment asks the server to verify the node, and the subscription URL that a phone uses is served by
 the server.
 
 ```
@@ -108,7 +108,7 @@ the server.
 5. client      termit-uv status → subscription URL → paste it into the phone app
 ```
 
-Step 3 is where DNS matters: enrolment compares the address the request came from with the A/AAAA
+Step 3 is where DNS matters: enrollment compares the address the request came from with the A/AAAA
 record of the node's domain, so point the record at the box **before** enrolling. The certificate is
 issued during `termit-uv init`, which needs port 80 free and the record already in place.
 
@@ -137,7 +137,7 @@ and the server checks every node on its own schedule. You only touch it when som
 | **peer** | another node in the mesh, as seen from one node |
 | **pair credential** | the UUID/path pair valid between exactly two nodes |
 | **subscription** | the URL your client fetches to get the current peer list |
-| **invite code** | the one-time (or limited-use) code that lets a node enrol |
+| **invite code** | the one-time (or limited-use) code that lets a node enroll |
 | **state** | `pending`, `active`, `unavailable`, `blocked`, `removed` — what the server thinks of a node |
 | **decoy** | the generated website the node serves to anyone without the right path |
 

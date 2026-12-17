@@ -41,7 +41,7 @@ script is the upgrade, and it needs no flags: the domain is read from the instal
 the newest release is resolved again, and the service is restarted. `--mode` is passed through to
 `init`:
 
-| Mode | What happens when a node enrols |
+| Mode | What happens when a node enrolls |
 |---|---|
 | `invite` | the invite code is enough |
 | `invite+approval` (default) | the node waits as `pending` until you run `termit-mn uv approve` |
@@ -253,7 +253,7 @@ What the states mean:
 | `active` | checked and working | — |
 | `unavailable` | a check ran and genuinely failed (certificate, decoy, tunnel) | passing checks |
 | `blocked` | the configured number of failed checks in a row (`policy.block_after_failed_cycles`, default 2), or an operator decision | `termit-mn uv unblock`, or the node asking with `termit-uv unblock` |
-| `removed` | out of the mesh; credentials stop working | re-enrolment (new record) |
+| `removed` | out of the mesh; credentials stop working | re-enrollment (new record) |
 
 The state machine only moves on a verdict. A check that could not run — prober down, DNS broken on
 the server, timeout — is `unknown` and changes nothing. That is why a node can look stale in
@@ -348,7 +348,7 @@ termit-mn restore --from /root/mn-backup.tar.gz --force  # server stopped first
 
 Restore is an offline operation: stop `termit-mn`, restore, start it. A restored database is only
 useful with the same master key — if you have the database but not the key, the nodes will have to
-re-enrol.
+re-enroll.
 
 On a combined host the node has its own snapshot in [the runbook](../RUNBOOK.md) §10.2; keep both
 archives, and never put the master key in the node's.
