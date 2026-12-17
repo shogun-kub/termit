@@ -155,7 +155,7 @@ owners update, and [`docs/IMPLEMENTATION_PLAN.md`](docs/IMPLEMENTATION_PLAN.md) 
 | Ports | 80 and 443 reachable from the internet on every box |
 | DNS | one name per node and one for the server, pointed at the right box |
 | Certificate | issued automatically over ACME (Let's Encrypt by default) |
-| Build | Go 1.27.4 or newer; `CGO_ENABLED=0`, no cgo dependencies |
+| Build | Go 1.27.5 or newer; `CGO_ENABLED=0`, no cgo dependencies |
 
 ## Building and testing
 

@@ -355,8 +355,8 @@ works. Work through these in order; each one removes a class of causes.
    A unit that is not `active` has a reason in `journalctl -u termit-hysteria -n 50`: usually a missing
    binary (`termit-uv init` installs it) or a config that stopped parsing after a hand edit.
 2. **Is it the unit or the box?** Restart it and watch the journal. A start that is killed within seconds
-   by the kernel is the memory cap doing its job — `journalctl -k | grep 'Killed process'` names it. That
-   is GO-2026-5288 bounded: the transport comes back, the node's other services never notice.
+   by the kernel is the memory cap doing its job — `journalctl -k | grep 'Killed process'` names it. The
+   transport comes back; the node's other services never notice.
 3. **Can the node read its own key?** `ls -l /var/lib/termit/uv/certs`: `privkey.pem` must be
    `-rw-r----- root termit-hy` inside `drwxr-x--- root termit-hy`. Anything else is a node installed by an
    older build; `termit-uv init` fixes the modes, `chown` alone does not.

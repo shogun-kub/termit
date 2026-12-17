@@ -97,7 +97,7 @@ meant to be imported by another module.
 
 ### 4.1 This development host
 
-Portable **Go 1.27.4** under `.spike-out/tools/go` (gitignored, not on `PATH`). Start every shell with:
+Portable **Go 1.27.5** under `.spike-out/tools/go` (gitignored, not on `PATH`). Start every shell with:
 
 ```powershell
 $env:Path = "$(Get-Location)\.spike-out\tools\go\bin;" + $env:Path

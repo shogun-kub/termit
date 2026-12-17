@@ -189,12 +189,11 @@ UDP/443 and reaching the core through a loopback SOCKS inbound. It carries no ro
 | The new UDP port is attack surface | it answers QUIC only, and only with a credential from the node's user set; the node's firewall carries `udp: 443` only when the operator asked for it (`security.firewall.udp_ports`, refused otherwise) | a client that is blocked from UDP/443 has no fallback from this link; it uses the TLS profile |
 | The transport is distinguished from the node's website | QUIC to the same domain and port, presenting the node's own certificate, with a masquerade that proxies to the decoy | a network that treats QUIC differently does so anyway; nothing here hides that it is QUIC |
 
-One accepted advisory belongs here rather than in a footnote: **GO-2026-5288**, a crafted QUIC packet that
-drives a sniffing server out of memory. The record on `vuln.go.dev` is `UNREVIEWED` and names no fixed
-version, so the build carries the exclusion; the advisory behind it, GHSA-9fw6-xgg2-mq9q, lists 2.8.1 as the
-last affected release and fixed it in 2.8.2, and this build pins 2.14.0 and never enables the sniffing the PoC
-needs. The unit's memory cap turns a blow-up into a restart of the transport rather than an OOM that takes
-nginx and the core with it.
+The sniffing advisory **GO-2026-5288** describes a crafted QUIC packet that drives a sniffing server out
+of memory. The corrected record names `github.com/apernet/hysteria/extras/v2` over 2.5.0–2.8.2 with the
+fix in 2.8.2; this build pins 2.14.1 and never enables the sniffing the PoC needs, so it carries no
+exclusion. The unit's memory cap still turns a blow-up into a restart of the transport rather than an OOM
+that takes nginx and the core with it.
 
 ### 5.8 Loss scenarios
 
@@ -252,11 +251,11 @@ These are decisions, not bugs, and each one is a sentence an operator should be 
    is there to stop automated probing and to let an operator block what they already know is hostile.
 10. **Compromised endpoints are out of scope.** Root on a client, on a node, or on the server defeats
    every control above, by definition.
-11. **An accepted advisory is a dated exception, not a fix.** The pinned QUIC transport release is named in
-    GO-2026-5288 even though the advisory's own range ends at 2.8.1 and the fix shipped in 2.8.2: the record
-    was never updated, and the gate follows the record. `deploy/vulnerabilities.json` keeps the entry for
-    `govulncheck`, with a deadline that tracks the record's correction rather than a module bump. Until the
-    entry is gone, the mitigation is the unit's own boundary: unprivileged, no writable path, 256 MB.
+11. **A stale advisory is a release blocker until the record is corrected.** GO-2026-5288 was carried
+    as an accepted exception while `vuln.go.dev` was `UNREVIEWED` and named no fixed version; the
+    corrected record limits it to `hysteria/extras/v2` up to 2.8.2 and the exclusion is gone. The gate
+    follows the record, so every accepted entry needs a deadline and a check against the advisory's own
+    source, not just a module bump.
 12. **An update trusts the release account.** The checksum that protects an update comes from the same
     release directory as the binary, so the security of `termit-uv upgrade` and `termit-mn update` is the
     security of the GitHub account that publishes them. There is no signature and no pinned key (§5.9).

@@ -2553,6 +2553,12 @@ report. The gate entry stays until `govulncheck` stops reporting it. With the ow
 `0.8.1`, the deadline moved from `0.8.1` to `0.8.2` in the same commit while the record still had not
 changed.
 
+**Resolved with the dependency refresh, 2026-12-17.** The record was corrected upstream on
+2026-12-16T21:36:23Z: GO-2026-5288 now names `github.com/apernet/hysteria/extras/v2` over 2.5.0–2.8.2,
+fixed in 2.8.2. `govulncheck` no longer reports it, the exclusion was removed from
+`deploy/vulnerabilities.json`, and the pinned Hysteria moved to 2.14.1 alongside Go 1.27.5, `x/crypto`
+0.62.0 and `modernc.org/sqlite` 1.64.0.
+
 **The two items the release left.** Traffic limits (§5.2.2) shipped in `0.8.1` on 2026-12-16. The
 combined box (§5.2.3) is `0.8.2`: it changes the install and uninstall path of both binaries; its
 decisions were taken on 2026-12-16 (`QUESTIONS.md` §0d).
