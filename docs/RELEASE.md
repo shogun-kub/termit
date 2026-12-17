@@ -72,6 +72,10 @@ says `unreleased` and a placeholder date.
   see it — and `deploy/release` refuses that version while it is there. **Before every release: update
   the module, delete the entry.** Moving the deadline is a deliberate act with a reason in the commit,
   not a way to silence the reminder.
+- **Check the dependencies for newer releases.** Before every release, check the Go toolchain and
+  modules (`go list -m -u all`), the pinned Xray, Hysteria and usque releases, and Cloudflare WARP's
+  package against upstream. Discuss any bump to a higher version with the owner before cutting the
+  release; whether to take it is a decision, not a background update.
 
 ## 6. Checklist before a release
 
@@ -80,7 +84,9 @@ to be run, not remembered.
 
 **1. Freeze the scope.** `git log --oneline v<last>..dev` and make every commit appear in this release's
 section of `CHANGELOG.md` — and in `CHANGELOG.ru.md`, same facts, same order. The tool refuses a missing
-section, a section that still says `unreleased`, and a placeholder date.
+section, a section that still says `unreleased`, and a placeholder date. Where a dependency was bumped
+more than once since the last release, name only the version that ships, not an intermediate pin that
+never reached a release.
 
 **2. Document what changed, in every place it shows.** A feature is not done until its surface is written
 down; the surface is wider than the command:
