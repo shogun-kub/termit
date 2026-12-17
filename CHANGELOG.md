@@ -46,6 +46,15 @@ pre-releases, and whoever installs the release skipped them.
 
 ### Fixed
 
+- **A combined management server can complete its first ACME order.** Under the server unit's
+  `UMask=0077`, the challenge webroot directories and marker were created owner-only, so nginx running
+  as another user could not read the token. The public challenge directories are now explicitly `0755`
+  and the marker files `0644`, while private certificate keys stay `0600`.
+
+- **`termit-mn uninstall` removes its systemd unit files.** It stopped and disabled the units but left
+  `/etc/systemd/system/termit-mn*.service` and the timers behind; they are now removed and systemd is
+  reloaded.
+
 - **A node enrolled after an epoch rotation gets the mesh's current epoch.** Enrollment now records
   the current credential epoch instead of always starting at 1, and a subscription derives each pair
   credential from the lower of the owner's and peer's epochs, as sync already did. A node that joined

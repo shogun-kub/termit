@@ -33,6 +33,19 @@ func TestUninstallServerLeavesTheNodeServing(t *testing.T) {
 			t.Fatalf("write %s: %v", path, err)
 		}
 	}
+	unitDir := filepath.Join(dir, "systemd")
+	if err := os.MkdirAll(unitDir, 0o755); err != nil {
+		t.Fatalf("mkdir units: %v", err)
+	}
+	for _, unit := range []string{"termit-mn.service", "termit-mn-guard.service", "termit-mn-firewall.service"} {
+		if err := os.WriteFile(filepath.Join(unitDir, unit), []byte("[Service]\n"), 0o644); err != nil {
+			t.Fatalf("write %s: %v", unit, err)
+		}
+	}
+	nodeUnit := filepath.Join(unitDir, "termit-uv-agent.service")
+	if err := os.WriteFile(nodeUnit, []byte("[Service]\n"), 0o644); err != nil {
+		t.Fatalf("write node unit: %v", err)
+	}
 	configPath := filepath.Join(configDir, "config.yaml")
 	cfg := config.Default()
 	cfg.Domain = "mn.example.com"
@@ -44,7 +57,7 @@ func TestUninstallServerLeavesTheNodeServing(t *testing.T) {
 	}
 
 	exec := &mnExecutor{}
-	opts := mnUninstallOptions{ConfigPath: configPath, Exec: exec, NginxSite: site, NginxEnabled: enabled, Webroot: webroot}
+	opts := mnUninstallOptions{ConfigPath: configPath, Exec: exec, NginxSite: site, NginxEnabled: enabled, Webroot: webroot, UnitDir: unitDir}
 	report := uninstallServer(context.Background(), cfg, opts)
 	if _, err := os.Lstat(site); !os.IsNotExist(err) {
 		t.Errorf("server vhost was not removed: %v", err)
@@ -58,13 +71,21 @@ func TestUninstallServerLeavesTheNodeServing(t *testing.T) {
 	if _, err := os.Lstat(parked); err != nil {
 		t.Errorf("stock vhost returned while the node vhost remains: %v", err)
 	}
+	for _, unit := range []string{"termit-mn.service", "termit-mn-guard.service", "termit-mn-firewall.service"} {
+		if _, err := os.Lstat(filepath.Join(unitDir, unit)); !os.IsNotExist(err) {
+			t.Errorf("server unit file %s was not removed: %v", unit, err)
+		}
+	}
+	if _, err := os.Lstat(nodeUnit); err != nil {
+		t.Errorf("node unit file was touched: %v", err)
+	}
 	for _, keep := range []string{configPath, dataDir, webroot} {
 		if _, err := os.Stat(keep); err != nil {
 			t.Errorf("without --purge, %s was removed: %v", keep, err)
 		}
 	}
 	joined := strings.Join(exec.cmds, "\n")
-	for _, want := range []string{"systemctl disable --now termit-mn.service", "nginx -t", "systemctl reload nginx"} {
+	for _, want := range []string{"systemctl disable --now termit-mn.service", "systemctl daemon-reload", "nginx -t", "systemctl reload nginx"} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("commands %q lack %q", joined, want)
 		}
@@ -74,7 +95,7 @@ func TestUninstallServerLeavesTheNodeServing(t *testing.T) {
 	}
 
 	purgeReport := uninstallServer(context.Background(), cfg, mnUninstallOptions{
-		ConfigPath: configPath, Exec: exec, Purge: true, NginxSite: site, NginxEnabled: enabled, Webroot: webroot,
+		ConfigPath: configPath, Exec: exec, Purge: true, NginxSite: site, NginxEnabled: enabled, Webroot: webroot, UnitDir: unitDir,
 	})
 	for _, gone := range []string{configDir, dataDir, webroot} {
 		if _, err := os.Stat(gone); !os.IsNotExist(err) {
