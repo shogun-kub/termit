@@ -947,9 +947,10 @@ write into the table's shared ban sets; loopback is never banned. One firewall t
 admin unix socket are not cut.
 
 Lifecycle stays independent: `termit-mn update` restarts only `termit-mn`, a node update leaves the
-server alone. `termit-mn uninstall [--purge]` removes only the server's units, `termit-mn.conf`,
-certificates, state and (with `--purge`) configuration, webroot and user; `termit-uv uninstall` removes
-only the node's. The stock nginx vhost returns only when no Termit vhost remains, and nginx keeps
+server alone. `termit-mn uninstall` removes only the server's units, `termit-mn.conf` and any old
+`inet termit_mn` table, keeping configuration, database, certificates, ACME webroot and service user
+unless `--purge` is given, which removes them as well; `termit-uv uninstall` removes only the node's.
+The stock nginx vhost returns only when no Termit vhost remains, and nginx keeps
 running. Backups stay two: the MN registry archive (`termit-mn backup`, which includes the master key)
 and a node snapshot of its configuration, state and certificates; the master key never enters the
 node's archive.

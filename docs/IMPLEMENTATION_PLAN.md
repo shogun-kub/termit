@@ -2942,7 +2942,8 @@ them. The design is fixed:
    while a 1 vCPU / 1 GB box remains the normal node target.
 7. **Independent lifecycle, two backups.** `termit-mn update` restarts only `termit-mn`; a node update
    leaves the MN alone. The MN gains `termit-mn uninstall [--purge]`, removing only its units,
-   `termit-mn.conf`, certificates, state and user; `termit-uv uninstall --purge` removes only the node's.
+   `termit-mn.conf` and any old `inet termit_mn` table; configuration, database, certificates, webroot
+   and user stay unless `--purge` is given; `termit-uv uninstall --purge` removes only the node's.
    The stock default vhost returns only when no Termit vhost remains, and nginx keeps running. Backups
    stay two — the MN registry archive and the node's config/state/certificates snapshot — with the master
    key only in the MN archive; the guide documents both steps.

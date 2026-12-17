@@ -11,8 +11,10 @@ invite code from whoever runs the management server ([running the server](using-
 
 If the management server already runs on this same machine, `termit-uv init` detects it, moves it
 behind nginx on a loopback port under its own DNS name and gives the node the other decoy archetype;
-the box then needs 2 vCPU, 2 GB RAM and 10 GB disk and loses both roles when it fails. See [A
-management server and a node on one address](../OPERATIONS.md).
+the box then needs 2 vCPU, 2 GB RAM and 10 GB disk and loses both roles when it fails. Either install
+order works: a server installed after a node puts itself behind the node's nginx and takes the other
+decoy archetype unless `--decoy-template` names one. See [A management server and a node on one
+address](../OPERATIONS.md).
 
 If you would rather pick from a list than remember flags, run `termit-uv` with no arguments on the node: that
 is [the interactive menu](menu.md), and every entry prints the command it runs.
@@ -94,14 +96,17 @@ Each step is idempotent: a step whose effect is already there does nothing, so r
 repair a partial install. With the QUIC transport enabled two more appear — `hysteria-binary` and
 `hysteria-config` — and without it `hysteria-off`, which does nothing on a node that never had it. The
 MASQUE transport (`--warp-transport usque`) adds `usque-binary` and `usque-register` the same way, and
-`usque-off` removes it from a node that no longer uses it.
+`usque-off` removes it from a node that no longer uses it. The sidecar is pinned to usque 5.0.0: `init`
+checks the installed binary's SHA-256, and `start` restarts both usque units when the binary or unit
+changes, so a node on an older pin takes the new one.
 
 | Step | What it does |
 |---|---|
-| `preflight` | checks root, Debian version, systemd, architecture, clock, free ports, DNS, the ACME directory, `/dev/net/tun`, disk, memory and `apt` — one line per check, with a hint when something is off |
+| `preflight` | checks root, Debian version, systemd, architecture, clock, free ports, DNS, the ACME directory, `/dev/net/tun`, disk, memory and `apt`, plus the combined-host size and leftover-table checks when a management server is present — one line per check, with a hint when something is off |
 | `user` | creates the unprivileged `termit` user |
 | `dirs` | `/etc/termit/uv`, `/var/lib/termit/uv`, `/var/www/termit` |
 | `packages` | installs `nginx`, `ca-certificates`, `curl` |
+| `colocation` | moves an installed management server behind nginx on loopback before this node takes `:80/:443`; does nothing on a node-only host |
 | `warp` | registers the node's WARP identity for the tunnel; with `--warp-transport proxy` it installs and connects `cloudflare-warp` instead; skipped when WARP is off |
 | `xray-binary` | downloads the pinned proxy core, verifies its SHA-256, installs it |
 | `identity` | generates the node's UUID, request path and decoy seed — **once, never again** |
@@ -427,8 +432,10 @@ termit-uv warp mode selected --selected example.com,api.example.org
 
 **Uninstall.** `termit-uv uninstall` removes the units, the core and the nginx vhost, and stops services;
 `--purge` also removes the configuration, state, certificates and the `termit` user. Packages it
-installed are left alone, and no other nginx site is touched. The server keeps the record until
-`termit-mn uv rm` — tell the operator, or peers will list a node that no longer exists until checks fail.
+installed are left alone, and no other nginx site is touched. On a combined host the server's
+`termit-mn.conf` and certificates stay, and the stock nginx vhost returns only when no Termit vhost
+remains. The server keeps the record until `termit-mn uv rm` — tell the operator, or peers will list a
+node that no longer exists until checks fail.
 
 ## Where things live
 

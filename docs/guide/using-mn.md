@@ -28,10 +28,11 @@ sh mn.sh --domain mn.example.com --email you@example.com --admin-token-out /etc/
 ```
 
 For a two- or three-person mesh, this server and one node can share one machine and one address under
-two DNS names; `uv.sh` detects the installed server and moves it behind nginx, each role keeping its
-own certificate, webroot and decoy. The box needs 2 vCPU, 2 GB RAM and 10 GB disk and loses both roles
-when it fails; larger meshes keep a separate server or replica. See [A management server and a node on
-one address](../OPERATIONS.md).
+two DNS names. Either install order works: `uv.sh` detects an installed server and moves it behind
+nginx, while `mn.sh` installed second detects the node and puts the server behind the node's nginx. Each
+role keeps its own certificate, webroot and decoy. The box needs 2 vCPU, 2 GB RAM and 10 GB disk and
+loses both roles when it fails; larger meshes keep a separate server or replica. See [A management
+server and a node on one address](../OPERATIONS.md).
 
 `--version vX.Y.Z` installs that release instead of the newest (`vX.Y.Z` is a release tag —
 `v0.8.1`, for example); `--base-url` points the script at a mirror, a `file://` URL or a local
@@ -349,6 +350,24 @@ Restore is an offline operation: stop `termit-mn`, restore, start it. A restored
 useful with the same master key — if you have the database but not the key, the nodes will have to
 re-enrol.
 
+On a combined host the node has its own snapshot in [the runbook](../RUNBOOK.md) §10.2; keep both
+archives, and never put the master key in the node's.
+
+## Uninstall
+
+```bash
+termit-mn uninstall --dry-run     # what would be removed
+termit-mn uninstall               # units, termit-mn.conf and any old inet termit_mn table; keeps config and state
+termit-mn uninstall --purge       # also config, master key, database, certificates and service user
+```
+
+`termit-mn uninstall` leaves the probe worker in `/usr/local/lib/termit` and installed packages in
+place; remove the worker by hand if the server will not return. Without `--purge`, the configuration,
+database, certificates, ACME webroot and service user stay, so a reinstall or restore keeps the
+server's identity; `--purge` removes them as well. On a combined host the node, its `termit.conf` and
+nginx keep serving, and the stock nginx vhost returns only when no Termit vhost remains. `--purge`
+cannot be undone: back up the registry and master key first.
+
 ## A second server
 
 A second `termit-mn` can hold a copy of the registry, so a node whose home is down is still answered: it
@@ -419,6 +438,7 @@ journalctl -u termit-mn -f
 | `termit-mn admin rotate` | replace the admin token you authenticated with; `--token-out FILE` writes it |
 | `termit-mn status` | server, nodes and schedule |
 | `termit-mn backup`, `termit-mn restore` | snapshot and restore |
+| `termit-mn uninstall` | remove the server's units, nginx vhost and old firewall table; `--purge` also removes configuration, database, certificates, ACME webroot and user; `--dry-run` reports only |
 | `termit-mn update` | install the newest published release; `--check` (the default) reports, `--apply` replaces the binary and restarts the unit |
 | `termit-mn firewall` | the server's own table: `status`, `on`, `off`, `confirm`, `refresh`, `restore` |
 | `termit-mn bans`, `termit-mn guard` | the ban engine on the server |

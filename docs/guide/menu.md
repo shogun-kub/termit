@@ -171,8 +171,8 @@ Seven choices; `0` goes back up.
 - `admin rotate` — replace the admin token you are using
 - `backup` — write a consistent snapshot
 - `restore` — put the database and certificates back; asks for the archive and says the server must be stopped
-- `uninstall` — remove the server's units, nginx vhost, certificates, state and user; the second question
-  adds `--purge`, which also removes the configuration, database, webroot and service user
+- `uninstall` — remove the server's units and nginx vhost; the second question adds `--purge`, which also
+  removes the configuration, database, certificates, ACME webroot and service user
 - `update` — install the newest published release and restart the server; asks first, keeps the previous
   binary beside it, and puts it back if the restart fails
 - `update --check` — ask GitHub whether a newer release exists; installs nothing

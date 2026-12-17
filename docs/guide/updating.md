@@ -114,8 +114,10 @@ fails, the warning says so and the new release stays in place — run `termit-uv
 back. `--apply` backs the registry up first, keeps the old binary at `/usr/bin/termit-mn.prev` and
 restores it if the restart fails; the archive is the way back if the new build migrated the database before
 it failed. `upgrade` does the same with `termit-uv.prev`, then lets the new binary run `init`, because the
-new release knows what it needs. A node on a pre-release build is refused on purpose: name the release
-(`termit-uv upgrade --to v0.8.0`) or run the script again — a node follows releases, never `p<n>` builds.
+new release knows what it needs. On a combined host the two roles still update independently:
+`termit-mn update` leaves the node alone, and `termit-uv upgrade` leaves the server alone. A node on a
+pre-release build is refused on purpose: name the release (`termit-uv upgrade --to v0.8.0`) or run the
+script again — a node follows releases, never `p<n>` builds.
 
 ## If it goes wrong
 

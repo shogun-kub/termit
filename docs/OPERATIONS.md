@@ -628,10 +628,11 @@ the union of both `bans.json` records), and loopback is never banned. The table 
 socket are not cut.
 
 **Lifecycle and backups.** `termit-mn update` restarts only `termit-mn`; a node update leaves the
-server alone. `termit-mn uninstall [--purge]` removes only the server's units, `termit-mn.conf`,
-certificates, database/state, its webroot and (with `--purge`) configuration, master key and service
-user; `termit-uv uninstall [--purge]` removes only the node's. The stock nginx vhost returns only when
-no Termit vhost remains, and nginx keeps running. Keep two backups: `termit-mn backup` for the registry
+server alone. `termit-mn uninstall` removes only the server's units, `termit-mn.conf` and any old
+`inet termit_mn` table; without `--purge` the configuration, database, certificates, ACME webroot and
+service user stay, and `--purge` removes them as well. `termit-uv uninstall [--purge]` removes only the
+node's. The stock nginx vhost returns only when no Termit vhost remains, and nginx keeps running. Keep
+two backups: `termit-mn backup` for the registry
 (the archive includes the master key — without it no pair credential can be derived) and a node
 snapshot of `/etc/termit/uv`, `/var/lib/termit/uv` and the node's certificate files. The master key
 never goes into the node's archive.
@@ -1289,7 +1290,7 @@ Every one of these is audited on the server.
 | tune the grace | `termit-mn policy set block_after_failed_cycles 4` | how many consecutive failed checks block a node (1–30, default 2 = one grace check); attempts inside a cycle count once |
 | change the enrollment rule | `termit-mn invite policy --mode invite\|invite+approval\|open` | edits `enrollment.mode` in the YAML, comments intact, validated before the write; the running server keeps the old rule until `systemctl restart termit-mn`. `open` needs `--force` |
 | **update the server** | `termit-mn update --check` then `termit-mn update --apply` | backs the registry up first, then the newest published release, verified, swapped, `termit-mn` restarted; rolls the binary back if the restart fails, and the archive is the rollback if the database moved forward (§3) |
-| **uninstall the server** | `termit-mn uninstall [--purge] [--dry-run]` | removes only the server's units, `termit-mn.conf`, certificates, state and (with `--purge`) configuration, webroot and user; on a combined host the node keeps serving and the stock vhost stays parked (§3.5) |
+| **uninstall the server** | `termit-mn uninstall [--purge] [--dry-run]` | removes only the server's units, `termit-mn.conf` and any old `inet termit_mn` table; without `--purge` configuration, database, certificates, webroot and user stay, and `--purge` removes them; on a combined host the node keeps serving and the stock vhost stays parked (§3.5) |
 | **update a node** | `termit-uv upgrade` (on the node) | installs the build the server reported (`termit-uv status` prints it as `server:`), verifies it, keeps `termit-uv.prev`, converges and syncs with the new binary; `--check` reports only, `--to vX.Y.Z` names a release (§4) |
 | **node blocked itself** | `termit-uv unblock` (on the node) | Scenario B: the server re-verifies DNS and the tunnel before re-admitting |
 | **node moved host** | `termit-uv migrate --relocate --domain new.example.net` | Scenario C |
@@ -1463,8 +1464,9 @@ download; `--all` does both; `--toolchain` removes Go itself.
 ## 13. The host firewall (opt-in)
 
 Termit ships a firewall and never turns it on. One nftables table per component — `inet termit_uv` on a
-node, `inet termit_mn` on the server — exists only after an operator types `termit-uv firewall on`;
-`init`, `sync`, the agent, the menus and every timer leave it alone, and `firewall off` deletes it and
+node, `inet termit_mn` on the server, and only `inet termit_uv` on a combined host (§3.5) — exists only
+after an operator types `termit-uv firewall on`; `init`, `sync`, the agent, the menus and every timer
+leave it alone, and `firewall off` deletes it and
 leaves the host exactly as it was. That last sentence is a lab assertion, not a promise: the test
 compares `nft list ruleset` before and after. Nothing here is required for the tunnel to work — it is
 host hardening for a machine with a public address.

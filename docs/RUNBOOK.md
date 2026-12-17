@@ -313,37 +313,35 @@ termit-uv uninstall --purge       # also config, state, certificates and the ser
 
 What it does: removes the host firewall table if one is applied, disconnects the WARP tunnel, stops and
 disables the units, removes every path the install manifest recorded, restores the distribution's
-default nginx vhost, and reloads nginx. The table goes first, and on purpose: a default-deny table with no
-command left to remove it is a host nobody can repair without a console. What it deliberately keeps:
-**packages** (nginx may serve other sites; remove `cloudflare-warp` yourself if you want it gone), and —
-without `--purge` — the configuration and the state, so a reinstall keeps the same identity.
+default nginx vhost when no other Termit vhost remains, and reloads nginx. The table goes first, and on
+purpose: a default-deny table with no command left to remove it is a host nobody can repair without a
+console. What it deliberately keeps: **packages** (nginx may serve other sites; remove
+`cloudflare-warp` yourself if you want it gone), and — without `--purge` — the configuration and the
+state, so a reinstall keeps the same identity.
 
-nginx itself keeps running, because it may serve other sites: the stock vhost takes `:80` back, while
-`:443` stays open with a vhost that no longer exists until nginx is restarted — `systemctl restart nginx`
-releases it. `systemctl daemon-reload` is worth running too: the hardening drop-in is gone from disk but
-systemd has it cached, and it says so.
+nginx itself keeps running, because it may serve other sites: on a standalone node the stock vhost
+takes `:80` back, while `:443` stays open with a vhost that no longer exists until nginx is restarted —
+`systemctl restart nginx` releases it. On a combined host the server's `termit-mn.conf` keeps serving
+and the stock vhost stays parked. `systemctl daemon-reload` is worth running too: the hardening drop-in
+is gone from disk but systemd has it cached, and it says so.
 
 On the MN:
 
 ```bash
-systemctl disable --now termit-mn
-rm -f /etc/systemd/system/termit-mn.service /etc/systemd/system/termit-mn-*.service \
-      /etc/systemd/system/termit-mn-*.timer
-rm -rf /etc/termit/mn /var/lib/termit/mn /usr/local/lib/termit
-systemctl daemon-reload
+termit-mn uninstall --dry-run     # what would be removed
+termit-mn uninstall               # units, termit-mn.conf and any old inet termit_mn table; keeps config and state
+termit-mn uninstall --purge       # also config, master key, database, certificates, ACME webroot and user
 ```
 
-`/usr/local/lib/termit` is the probe worker `mn.sh` installs; without it a reinstall is a server that
-cannot check a single node.
+`termit-mn uninstall` removes only the server's side: its units, its `termit-mn.conf` vhost and any old
+`inet termit_mn` table. Without `--purge` the configuration, database, certificates, ACME webroot and
+service user remain for a reinstall or restore; `--purge` removes them as well. On a combined host the
+node, its `termit.conf` and nginx keep serving, and the stock nginx vhost returns only when no Termit
+vhost remains. `--purge` cannot be undone: back up the registry and master key first (§10.1).
 
-The wildcard covers the four unit names the release ships beside the server's own — `termit-mn-firewall`,
-`-firewall-rollback`, `-guard` and `-blocklist`, six files with the two timers
-([`OPERATIONS.md`](OPERATIONS.md) §13.6) — which a server that ever ran `termit-mn firewall on` has
-installed. Leaving them behind leaves a boot unit that does nothing and a timer that keeps trying.
-
-There is no uninstall command for the server: it owns two data directories, the socket's own directory,
-the probe worker in `/usr/local/lib/termit` and its units, and deleting a registry is not something an
-automated command should decide to do.
+The probe worker in `/usr/local/lib/termit` and installed packages are left in place: without the
+worker a reinstalled server cannot check a node, and nginx may serve the node on the same host. Remove
+the worker by hand if the server will not return.
 
 
 ## 12. The QUIC transport does not come up

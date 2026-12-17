@@ -164,7 +164,7 @@ var messagesMNRU = map[Key]string{
 	MnEntryRestoreLabel:     "Восстановить из копии",
 	MnEntryRestoreHint:      "вернуть базу и сертификаты из архива; сервер сначала нужно остановить",
 	MnEntryUninstallLabel:   "Удалить сервер",
-	MnEntryUninstallHint:    "снять его юниты, vhost nginx, сертификаты, состояние и пользователя; --purge удаляет и конфигурацию",
+	MnEntryUninstallHint:    "снять его юниты и vhost nginx; --purge удаляет ещё конфигурацию, базу, сертификаты, webroot и пользователя",
 	MnPromptUninstall:       "Удалить сервер? Его юниты и vhost nginx будут сняты, узел на этой машине продолжит работать.",
 	MnPromptPurge:           "Удалить также конфигурацию, базу, сертификаты, webroot и пользователя? Это необратимо.",
 
@@ -290,7 +290,7 @@ var messagesMNEN = map[Key]string{
 	MnEntryRestoreLabel:     "Restore from a snapshot",
 	MnEntryRestoreHint:      "put the database and certificates back from an archive; stop the server first",
 	MnEntryUninstallLabel:   "Uninstall the server",
-	MnEntryUninstallHint:    "remove its units, nginx vhost, certificates, state and user; --purge also removes the configuration",
+	MnEntryUninstallHint:    "remove its units and nginx vhost; --purge also removes configuration, database, certificates, webroot and user",
 	MnPromptUninstall:       "Uninstall the server? Its units and nginx vhost are removed; a node on this host keeps serving.",
 	MnPromptPurge:           "Also remove the configuration, database, certificates, webroot and service user? This cannot be undone.",
 

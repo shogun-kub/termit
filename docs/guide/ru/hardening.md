@@ -168,6 +168,10 @@ termit-uv firewall refresh --url file:///root/list.txt   # испытать сп
 заказ. Команды те же, отличается только имя бинарника: `termit-mn firewall`, `termit-mn bans`,
 `termit-mn guard`.
 
+На совмещённой машине владелец один: `termit-uv firewall on` применяет `inet termit_uv` для обеих
+ролей, `termit-mn firewall on` отказывает и указывает на `termit-uv firewall on`, а оба стража делят
+наборы банов таблицы узла и никогда не банят loopback.
+
 Отличий два. Сервер ведёт свой журнал отказов, а не читает журнал nginx: каждый ответ 4xx становится
 строкой в `/var/lib/termit/mn/failures.log`, и страж считает её по той же лестнице (admin-API
 по-прежнему ограничен по частоте). Узел, который оператор отключил, — исключение: его ссылка это

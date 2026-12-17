@@ -17,9 +17,10 @@ pre-releases, and whoever installs the release skipped them.
   behind nginx and converges. The box needs 2 vCPU, 2 GB RAM and 10 GB disk, and its failure or a block
   loses both roles; larger meshes keep a separate server or replica.
 
-- **`termit-mn uninstall [--purge] [--dry-run]`.** Removes the server's units, nginx vhost,
-  certificates, state and service user; `--purge` also removes the configuration, database, ACME
-  webroot and service user. The menu, completion and `--help` include it.
+- **`termit-mn uninstall [--purge] [--dry-run]`.** Removes the server's units, `termit-mn.conf`
+  vhost and any old `inet termit_mn` firewall table, leaving a co-located node serving. Without
+  `--purge` the configuration, database, certificates, ACME webroot and service user stay; `--purge`
+  removes them as well. The menu, completion and `--help` include it.
 
 ### Changed
 
