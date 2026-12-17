@@ -127,9 +127,9 @@ const (
 
 var messagesMNRU = map[Key]string{
 	MnTitle:     "Termit\u00a0— сервер",
-	MnNoToken:   "Админского токена нет: административные действия не сработают",
+	MnNoToken:   "Админ-токена нет: административные действия не сработают",
 	MnTokenHint: "передайте --token-file <путь> в меню или задайте %s / %s",
-	MnTokenFrom: "админский токен из %s",
+	MnTokenFrom: "админ-токен из %s",
 	MnBadChoice: "%q не из списка",
 
 	MnEntryStatusLabel:      "Состояние",
@@ -144,7 +144,7 @@ var messagesMNRU = map[Key]string{
 	MnEntryPolicyHint:       "показать и изменить пороги планировщика",
 	MnEntrySubLabel:         "Подписка",
 	MnEntrySubHint:          "показать или сменить токен подписки узла",
-	MnEntryAdminLabel:       "Админский токен",
+	MnEntryAdminLabel:       "Админ-токен",
 	MnEntryAdminHint:        "сменить учётные данные всех админских команд",
 	MnEntryBackupLabel:      "Резервная копия",
 	MnEntryBackupHint:       "записать согласованный снимок",
@@ -164,9 +164,9 @@ var messagesMNRU = map[Key]string{
 	MnEntryRestoreLabel:     "Восстановить из копии",
 	MnEntryRestoreHint:      "вернуть базу и сертификаты из архива; сервер сначала нужно остановить",
 	MnEntryUninstallLabel:   "Удалить сервер",
-	MnEntryUninstallHint:    "снять его юниты и vhost nginx; --purge удаляет ещё конфигурацию, базу, сертификаты, webroot и пользователя",
+	MnEntryUninstallHint:    "снять его юниты и vhost nginx; --purge удаляет ещё конфигурацию, базу, сертификаты, каталог ACME и пользователя",
 	MnPromptUninstall:       "Удалить сервер? Его юниты и vhost nginx будут сняты, узел на этой машине продолжит работать.",
-	MnPromptPurge:           "Удалить также конфигурацию, базу, сертификаты, webroot и пользователя? Это необратимо.",
+	MnPromptPurge:           "Удалить также конфигурацию, базу, сертификаты, каталог ACME и пользователя? Это необратимо.",
 
 	MnNodesHead:          "узлы",
 	MnNodesListLabel:     "Список",
@@ -246,7 +246,7 @@ var messagesMNRU = map[Key]string{
 	MnPromptCheckAll:    "Проверить все узлы вместо одного?",
 	MnPromptSetting:     "Настройка, например check_interval",
 	MnPromptValue:       "Значение, пусто\u00a0— снять переопределение",
-	MnPromptRotateAdmin: "Сменить админский токен? Все скрипты и таймеры с ним перестанут работать",
+	MnPromptRotateAdmin: "Сменить админ-токен? Все скрипты и таймеры с ним перестанут работать",
 	MnPromptTokenFile:   "Записать новый токен в файл (пусто\u00a0— напечатать один раз)",
 	MnPromptPublicName:  "Публичное имя сервера для URL (пусто\u00a0— не включать)",
 }
