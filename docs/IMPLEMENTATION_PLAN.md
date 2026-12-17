@@ -3300,7 +3300,7 @@ and so not the 0.5.0 leak, but it is not what the key says either. The configura
 family on that transport instead of pretending to apply it (`docs/guide/using-uv.md`), so nothing is
 silently ignored; what is missing is the knob.
 
-It was §5.1.2 until 2026-11-27 and is parked on the third-party daemon: `usque` 4.3.0's `socks` mode takes
+It was §5.1.2 until 2026-11-27 and is parked on the third-party daemon: `usque` 5.0.0's `socks` mode takes
 a bind address, a port, credentials, resolvers, an SNI and `--http2`, and its configuration file carries one
 endpoint per family but no egress-family switch — the sidecar cannot be told, and the core cannot tell it
 either, because it hands each connection to a SOCKS5 proxy as a name or an address and never sees the family
