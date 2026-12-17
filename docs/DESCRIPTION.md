@@ -757,9 +757,11 @@ prints as `server:` — so a node follows its server and never picks up `latest`
 The release archive is checked against the release's `SHA256SUMS` and the binary is taken out of it,
 written beside the running one, and swapped in with the previous file kept as `termit-uv.prev`; the new
 binary then runs `init` against the same configuration, because it is the one that knows what its own
-release needs. A converge that fails puts the previous binary back. `--check` says what a run would do
-and downloads nothing, `--release-base` points at a mirror, and the menu's Node group says so plainly when
-there is nothing to install.
+release needs. A converge that fails puts the previous binary back. After a successful converge the same
+new binary runs `sync` against that configuration, so the server records the new build and transport set
+at once; a sync that fails is reported and leaves the installed release in place. `--check` says what a
+run would do and downloads nothing, `--release-base` points at a mirror, and the menu's Node group says
+so plainly when there is nothing to install.
 
 The Xray release is pinned in the binary with a per-architecture SHA-256 taken from the release's
 `.dgst` file. The archive is verified before anything is extracted, cached by digest, and a mismatch

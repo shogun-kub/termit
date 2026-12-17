@@ -361,7 +361,7 @@ SSH. Тариф, который SSH и ежедневная синхрониза
 | `termit-uv warp mode` | сменить выход | `off`, `all`, `selected --selected a.example,b.example` |
 | `termit-uv warp rotate` | зарегистрировать новое устройство WARP | |
 | `termit-uv unblock` | попросить сервер перепроверить и разблокировать | `--domain`, `--vless-url`, `--no-sync` |
-| `termit-uv upgrade` | заменить бинарник узла опубликованным релизом | `--to vX.Y.Z` (по умолчанию — версия сервера), `--check`, `--release-base URL` |
+| `termit-uv upgrade` | заменить бинарник узла опубликованным релизом, свести конфигурацию и синхронизироваться | `--to vX.Y.Z` (по умолчанию — версия сервера), `--check`, `--release-base URL` |
 | `termit-uv migrate` | перевести узел на новый домен | `--relocate`, `--domain`, `--no-sync` |
 | `termit-uv agentkey` | показать идентичность учётных данных узла или принять ключ, который выдал новый ведущий сервер после `home handoff` | `--install FILE` |
 | `termit-uv menu` | интерактивное меню: его открывает команда без аргументов на терминале | `--config` |

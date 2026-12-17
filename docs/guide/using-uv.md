@@ -363,7 +363,7 @@ the cap says.
 | `termit-uv warp mode` | change egress | `off`, `all`, `selected --selected a.example,b.example` |
 | `termit-uv warp rotate` | register a new WARP device | |
 | `termit-uv unblock` | ask the server to re-verify and unblock | `--domain`, `--vless-url`, `--no-sync` |
-| `termit-uv upgrade` | replace this node's binary with a published release | `--to vX.Y.Z` (default: the server's version), `--check`, `--release-base URL` |
+| `termit-uv upgrade` | replace this node's binary with a published release, converge and sync | `--to vX.Y.Z` (default: the server's version), `--check`, `--release-base URL` |
 | `termit-uv migrate` | move this node to its new domain | `--relocate`, `--domain`, `--no-sync` |
 | `termit-uv agentkey` | show this node's credential identity, or install the key a new home issued after `home handoff` | `--install FILE` |
 | `termit-uv menu` | the interactive menu, which the bare command opens on a terminal | `--config` |

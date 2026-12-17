@@ -123,8 +123,9 @@ runs.
 
 - `init` — install or converge; the first run asks for domain, email and WARP
 - `wizard` — the whole first installation as questions; remembers the answers between runs
-- `upgrade` — install the release the server names; the previous binary stays beside it and comes back if
-  the converge fails. Offered only when the server named a release that differs from this build.
+- `upgrade` — install the release the server names, converge the node and sync with the server; the
+  previous binary stays beside it and comes back if the converge fails. Offered only when the server
+  named a release that differs from this build.
 - `migrate --relocate` — move the node to another domain (Scenario C)
 - `agentkey --install <file>` — take the key a new home issued after `termit-mn home handoff`
   (asks for the file and confirms; the old key stops working at once)

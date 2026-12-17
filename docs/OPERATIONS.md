@@ -618,8 +618,11 @@ The default target is `server_version` from the last sync — what `termit-uv st
 — never `latest` and never a `vX.Y.ZpN` build: a node follows its server (`DESCRIPTION.md` §13.2). The
 digest is checked against the release's `SHA256SUMS`, the binary is written beside the running one, the
 old file is kept as `termit-uv.prev`, and the **new** binary then runs `init --config <the same file>`;
-a converge that fails puts the previous binary back. `--release-base` points at a mirror, and the menu's
-Node group says when there is nothing to install.
+a converge that fails puts the previous binary back. A converge that succeeds is followed by the same
+**new** binary's `sync --config <the same file>`, so the server records the new build and transport set
+at once and the node's schedule moves with it; a sync that fails is reported and leaves the new release
+in place (run `termit-uv sync` when the server is back). `--release-base` points at a mirror, and the
+menu's Node group says when there is nothing to install.
 
 If you would rather be asked than remember flags, the wizard is the same installation with questions —
 `sh uv.sh --wizard` installs the binary (the newest release, or the one `--version` names) and hands over
@@ -1213,7 +1216,7 @@ Every one of these is audited on the server.
 | tune the grace | `termit-mn policy set block_after_failed_cycles 4` | how many consecutive failed checks block a node (1–30, default 2 = one grace check); attempts inside a cycle count once |
 | change the enrollment rule | `termit-mn invite policy --mode invite\|invite+approval\|open` | edits `enrollment.mode` in the YAML, comments intact, validated before the write; the running server keeps the old rule until `systemctl restart termit-mn`. `open` needs `--force` |
 | **update the server** | `termit-mn update --check` then `termit-mn update --apply` | backs the registry up first, then the newest published release, verified, swapped, `termit-mn` restarted; rolls the binary back if the restart fails, and the archive is the rollback if the database moved forward (§3) |
-| **update a node** | `termit-uv upgrade` (on the node) | installs the build the server reported (`termit-uv status` prints it as `server:`), verifies it, keeps `termit-uv.prev`, converges with the new binary; `--check` reports only, `--to vX.Y.Z` names a release (§4) |
+| **update a node** | `termit-uv upgrade` (on the node) | installs the build the server reported (`termit-uv status` prints it as `server:`), verifies it, keeps `termit-uv.prev`, converges and syncs with the new binary; `--check` reports only, `--to vX.Y.Z` names a release (§4) |
 | **node blocked itself** | `termit-uv unblock` (on the node) | Scenario B: the server re-verifies DNS and the tunnel before re-admitting |
 | **node moved host** | `termit-uv migrate --relocate --domain new.example.net` | Scenario C |
 | **node rebuilt, state lost** | `termit-uv init --relocate --agent-key-file <file>` then `termit-uv migrate --relocate` | reuses the record; mints a new identity |

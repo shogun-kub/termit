@@ -33,6 +33,7 @@ matches what you see.
 | subscription `404` | the token was rotated or mistyped | `termit-uv status` shows the current URL; `termit-mn sub rotate` issues a new one |
 | `termit-uv upgrade` → `the server has not reported its version yet` | the node has not synced since this build learned to remember it | `termit-uv sync`, then `termit-uv upgrade`; or name the release with `--to vX.Y.Z` |
 | `termit-uv upgrade` → `did not converge the node` | the new binary could not converge this host | the previous binary is back in place and nothing else changed; fix what the step printed, then run it again |
+| `termit-uv upgrade` → `the immediate sync failed` | the release is installed and converged, but the node could not sync | the node keeps serving the new release; run `termit-uv sync` when the server is reachable |
 | `termit-mn update --apply` → `the previous binary is back in place; restart the server to run it` | the new build did not survive the restart | `systemctl restart termit-mn`, read the journal, then `termit-mn status` |
 
 When nothing obvious is wrong, the order is `termit-uv doctor` on the node, `termit-mn uv show` on the
@@ -208,14 +209,15 @@ On a node the short path follows the server rather than the release feed:
 
 ```bash
 termit-uv upgrade --check    # what a run would install: the server's version, nothing downloaded
-termit-uv upgrade            # install it, keep termit-uv.prev, converge with the new binary
+termit-uv upgrade            # install it, keep termit-uv.prev, converge and sync with the new binary
 termit-uv doctor
 ```
 
 `termit-uv upgrade` installs the version the management server reported at the last sync — never
 `latest` — verifies it, writes it beside the running binary and lets **it** run `init`, because the
-new release is the one that knows what it needs. A converge that fails restores the previous binary
-by itself. If it says the server has not reported its version, run `termit-uv sync` first (or name
+new release is the one that knows what it needs; then the same binary runs `sync`. A converge that fails
+restores the previous binary by itself. A sync that fails is reported and leaves the release in place.
+If it says the server has not reported its version, run `termit-uv sync` first (or name
 the release: `--to vX.Y.Z`). The bootstrap script is the other short path — it installs the newest
 release, or the one `--version` names, and runs the same `init` (`vX.Y.Z` is a release tag —
 `v0.8.1`, for example):
