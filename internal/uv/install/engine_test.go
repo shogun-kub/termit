@@ -179,6 +179,14 @@ func newTestInstaller(t *testing.T, cfg *config.Config, sb *sandbox) *Installer 
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
+	// This suite may run on a machine that also hosts a management server (the lab MN): point the
+	// colocation step at a path inside the test tree that cannot exist, so a test never reads or
+	// rewrites /etc/termit/mn/config.yaml.
+	for _, step := range installer.steps {
+		if colocation, ok := step.(*colocationStep); ok {
+			colocation.configPath = filepath.Join(cfg.Paths.ConfigDir, "no-management-server.yaml")
+		}
+	}
 	return installer
 }
 
