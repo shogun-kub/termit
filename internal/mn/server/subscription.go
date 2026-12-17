@@ -152,7 +152,12 @@ func (h *Handler) peers(r *http.Request, owner store.UV) ([]sub.Peer, error) {
 		}
 		uuid := profile.UUID
 		if node.ID != owner.ID {
+			// Both ends of a pair derive from the lower epoch, so a node enrolled before or after a
+			// rotation still agrees with a peer whose row has not caught up yet.
 			epoch := owner.CredentialEpoch
+			if node.CredentialEpoch < epoch {
+				epoch = node.CredentialEpoch
+			}
 			if epoch < 1 {
 				epoch = 1
 			}

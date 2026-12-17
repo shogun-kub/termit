@@ -46,6 +46,11 @@ pre-releases, and whoever installs the release skipped them.
 
 ### Fixed
 
+- **A node enrolled after an epoch rotation gets the mesh's current epoch.** Enrollment now records
+  the current credential epoch instead of always starting at 1, and a subscription derives each pair
+  credential from the lower of the owner's and peer's epochs, as sync already did. A node that joined
+  after `termit-mn epoch rotate` therefore sees the same pair credentials as every existing peer.
+
 - **Removing one role leaves the other serving.** `termit-mn uninstall` leaves the node, its vhost and
   nginx alone. `termit-uv uninstall` leaves the server's vhost and certificates alone, and the stock
   nginx default vhost returns only when no Termit vhost remains; nginx keeps running.

@@ -564,7 +564,9 @@ from a sync answer, so until both ends of a pair have synced, that pair carries 
 notices the change within one cycle (the digest now includes the epoch), but do not wait for it — run
 `termit-uv sync` on every node right after the rotation, then check `termit-mn status` on each server: both
 must show the same `epoch` in the `mesh:` line. They will disagree until the peer's journal entry lands,
-which is at most one `pull_every`.
+which is at most one `pull_every`. A node enrolled after a rotation joins the mesh's current epoch; while
+a peer's row still carries an older one, sync and subscriptions derive the pair from the lower epoch, so
+both directions agree.
 
 **What a replica does and does not do today.** It holds a copy of every node row and the transports each
 node serves, it refuses any write to a row another server homes, and its scheduler probes only its own
