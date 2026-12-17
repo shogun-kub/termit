@@ -102,6 +102,12 @@ first: if you cannot reach the host to confirm, the table removes itself.`)
 		fmt.Fprintf(env.Stderr, "%s firewall on: %v\n", name, err)
 		return ExitFailure
 	}
+	if env.RefuseFirewallOn != nil {
+		if reason := env.RefuseFirewallOn(); reason != "" {
+			fmt.Fprintf(env.Stderr, "%s firewall on: %s\n", name, reason)
+			return ExitFailure
+		}
+	}
 	tableName, ports := env.table()
 	table, err := component.Security.Table(tableName, ports)
 	if err != nil {

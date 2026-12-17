@@ -76,6 +76,9 @@ type stepEnv struct {
 	// not idempotent (renewing a certificate) needs to know the difference between "converge" and
 	// "do it again".
 	forced bool
+	// waitFor waits until a co-located management server answers on its loopback address. Tests set
+	// it to a no-op so a fake host does not need a listener.
+	waitFor func(ctx context.Context, addr string) error
 }
 
 // binaryPath is the Termit binary the generated units run. It defaults to the running executable, so

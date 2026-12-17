@@ -14,11 +14,13 @@ import (
 	"strings"
 	"time"
 
+	"github.com/shogun-kub/termit/internal/colocated"
 	"github.com/shogun-kub/termit/internal/decoy"
 	"github.com/shogun-kub/termit/internal/i18n"
 	"github.com/shogun-kub/termit/internal/mn/config"
 	"github.com/shogun-kub/termit/internal/mn/secret"
 	"github.com/shogun-kub/termit/internal/mn/store"
+	uvconfig "github.com/shogun-kub/termit/internal/uv/config"
 	"github.com/shogun-kub/termit/internal/version"
 )
 
@@ -62,6 +64,8 @@ func runInit(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "termit-mn init: unexpected argument %q\n", flags.Arg(0))
 		return exitUsage
 	}
+	set := map[string]bool{}
+	flags.Visit(func(f *flag.Flag) { set[f.Name] = true })
 
 	cfg := config.Default()
 	freshConfig := true
@@ -144,8 +148,6 @@ func runInit(args []string, stdout, stderr io.Writer) int {
 	if *mode != "" {
 		cfg.Enrollment.Mode = *mode
 	}
-	set := map[string]bool{}
-	flags.Visit(func(f *flag.Flag) { set[f.Name] = true })
 	switch {
 	case *noFragment && (set["fragment"] || set["record-fragment"] || set["happ-fragment"]):
 		fmt.Fprintln(stderr, "termit-mn init: --no-fragmentation contradicts the other fragmentation flags")
@@ -163,22 +165,49 @@ func runInit(args []string, stdout, stderr io.Writer) int {
 			cfg.Subscription.HappFragment = strings.TrimSpace(*happFragment)
 		}
 	}
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+
+	// The second role on one machine enters co-located mode by itself: nginx already owns :80/:443
+	// for the node, so the server moves to a loopback HTTP port, gets its own challenge webroot and,
+	// when the operator did not name a decoy, picks the other archetype from the node's.
+	uvPresent := colocated.UVInstalled()
+	if uvPresent && !cfg.BehindNginx {
+		nodeTemplate := config.DefaultDecoyTemplate
+		if nodeCfg, err := uvconfig.Load(colocated.UVConfigPath); err == nil {
+			nodeTemplate = nodeCfg.Decoy.Template
+		}
+		applyCoLocatedDefaults(cfg, freshConfig, set["listen"], set["decoy-template"], nodeTemplate)
+	}
+	if cfg.BehindNginx || uvPresent {
+		if serverTablePresent(ctx) {
+			fmt.Fprintln(stderr, "termit-mn init: this host runs both the management server and a node, and a "+
+				"leftover `inet termit_mn` table is still applied. The node's `inet termit_uv` table is the "+
+				"single firewall owner on a co-located host: remove the old table with `termit-mn firewall off` "+
+				"or `nft delete table inet termit_mn`, then run init again")
+			return exitFailure
+		}
+	}
 	if err := cfg.Validate(); err != nil {
 		fmt.Fprintf(stderr, "termit-mn init: %v\n", err)
 		return exitUsage
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
-	defer cancel()
-
-	for _, dir := range []struct {
+	dirs := []struct {
 		path string
 		mode os.FileMode
 	}{
 		{filepath.Dir(*configPath), 0o750},
 		{cfg.DataDir, 0o750},
 		{cfg.CertDir(), 0o700},
-	} {
+	}
+	if cfg.BehindNginx {
+		dirs = append(dirs, struct {
+			path string
+			mode os.FileMode
+		}{cfg.ACME.ChallengeWebroot, 0o755})
+	}
+	for _, dir := range dirs {
 		if err := os.MkdirAll(dir.path, dir.mode); err != nil {
 			fmt.Fprintf(stderr, "termit-mn init: create %s: %v\n", dir.path, err)
 			return exitFailure
@@ -252,6 +281,22 @@ func runInit(args []string, stdout, stderr io.Writer) int {
 	fmt.Fprintf(stdout, "\nback up %s together with the database: without it no pair credential can be derived.\n",
 		cfg.MasterKeyFile)
 	return exitOK
+}
+
+// applyCoLocatedDefaults moves a server into the co-located shape without an extra flag: loopback
+// HTTP behind the node's nginx, its own ACME webroot, and the other decoy archetype on a fresh
+// install unless the operator named one. Existing configuration decisions are preserved.
+func applyCoLocatedDefaults(cfg *config.Config, fresh, listenSet, templateSet bool, nodeTemplate string) {
+	cfg.BehindNginx = true
+	if !listenSet || cfg.Listen == "" || cfg.Listen == ":443" {
+		cfg.Listen = colocated.DefaultMNListen
+	}
+	if cfg.ACME.ChallengeWebroot == "" {
+		cfg.ACME.ChallengeWebroot = colocated.MNWebroot
+	}
+	if fresh && !templateSet {
+		cfg.Decoy.Template = colocated.OtherDecoyTemplate(nodeTemplate)
+	}
 }
 
 // randomAPIPrefix is one path segment of random characters: long enough that a scanner walking a word

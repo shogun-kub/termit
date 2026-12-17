@@ -27,6 +27,12 @@ wget -q https://github.com/shogun-kub/termit/releases/latest/download/mn.sh
 sh mn.sh --domain mn.example.com --email you@example.com --admin-token-out /etc/termit/mn/admin.token
 ```
 
+For a two- or three-person mesh, this server and one node can share one machine and one address under
+two DNS names; `uv.sh` detects the installed server and moves it behind nginx, each role keeping its
+own certificate, webroot and decoy. The box needs 2 vCPU, 2 GB RAM and 10 GB disk and loses both roles
+when it fails; larger meshes keep a separate server or replica. See [A management server and a node on
+one address](../OPERATIONS.md).
+
 `--version vX.Y.Z` installs that release instead of the newest (`vX.Y.Z` is a release tag —
 `v0.8.1`, for example); `--base-url` points the script at a mirror, a `file://` URL or a local
 directory (where `--version` is required, because a mirror cannot answer "newest"). Re-running the

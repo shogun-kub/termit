@@ -41,6 +41,10 @@ Conventions used below:
 | UV | `termit-hysteria.service` | `:443/udp` | the QUIC transport, only when the configuration enables it (§14) |
 | MN | `termit-mn-guard.service`, `termit-mn-blocklist.timer`, `termit-mn-firewall.service` | — | the same three, shipped with the release (§13.6) |
 
+On a **combined host** (§3.5) nginx is the only `:80/:443` listener on both names; `termit-mn.service`
+listens on `127.0.0.1:9443` plain HTTP behind nginx and never terminates TLS itself. The two roles keep
+separate units, state directories and vhosts (`termit.conf` and `termit-mn.conf`).
+
 The table itself is applied by `firewall on` and never by a timer; the boot unit only puts back what was
 applied and confirmed, and does nothing when there is no record (§13.7).
 
@@ -61,9 +65,11 @@ every code path. That is a contract, not a default.
 | `/var/lib/termit/uv/install-journal.json` | the last install run, step by step |
 | `/var/lib/termit/uv/warp.yaml` | the WARP registration, `0600`, on the `wireguard` transport only |
 | `/etc/termit/uv/hysteria.yaml`, `/etc/termit/uv/usque.json` | the QUIC transport's and the MASQUE sidecar's own configuration (`0640` / `0600`) |
-| `/var/www/termit/site/`, `/var/www/termit/acme/` | the decoy tree and the ACME webroot (nginx reads them) |
+| `/var/www/termit/site/`, `/var/www/termit/acme/` | the decoy tree and the node's ACME webroot (nginx reads them) |
+| `/var/www/termit/mn-acme/` | the management server's own ACME webroot on a combined host |
 | `/usr/lib/termit/bin/xray`, `…/hysteria`, `…/usque` | the pinned binaries: the proxy core, and the two optional transports |
-| `/etc/nginx/sites-available/termit.conf` | the generated vhost |
+| `/etc/nginx/sites-available/termit.conf` | the node's generated vhost |
+| `/etc/nginx/sites-available/termit-mn.conf` | the management server's vhost on a combined host |
 | `/etc/systemd/system/termit-*.service`, `…/termit-uv-renew.timer` | the generated units |
 
 Every file Termit writes is `0600` (secrets), `0644` (public) or a `0750` directory. Configuration
@@ -79,6 +85,12 @@ the implementation is built to that budget:
 |---|---|---|---|---|
 | UV | 1 | 1 GB | 10 GB | Debian 13 (trixie), amd64 or arm64 |
 | MN | 2 | 2 GB | 10 GB | single binary + SQLite + probe worker |
+| Combined MN + UV | 2 | 2 GB | 10 GB | both roles on one address; nginx owns `:80/:443` (§3.5) |
+
+A combined host is intended for a two- or three-person mesh: one address loses both the registry and
+one node when it fails or is blocked, so larger meshes want a separate server or a replica. It needs
+the MN class of machine; preflight warns when a combined node host has less than 2 GiB RAM, while a
+1 vCPU / 1 GB box remains the normal standalone node target.
 
 Per host, before you start:
 
@@ -149,7 +161,10 @@ and the server has no `doctor` command to hide one in — because a status call 
 | `--dry-run` | verify the downloads and print what would be done, change nothing |
 
 Re-running the script is still the way to change the probe worker or the unit: `termit-mn update`
-replaces the binary and nothing else.
+replaces the binary and nothing else. If a node is already installed on the same host, `termit-mn init`
+detects it and enters co-located mode by itself (§3.5): the server moves to `127.0.0.1:9443` behind the
+node's nginx, uses its own ACME webroot and picks the other decoy archetype unless `--decoy-template`
+names one.
 
 By hand, with the binary and the unit taken from a release and verified against its `SHA256SUMS` (§12),
 the steps are what the script does, in the same order:
@@ -565,6 +580,62 @@ log at all — it keeps the cursor.
 A trusted address that sends no header keeps its own address, so the server can be upgraded before the
 proxy is told to send one, and a proxy that is trusted for one name only still serves the rest.
 
+### 3.5 A management server and a node on one address
+
+Both roles can share one machine and one address through **two DNS names** — the management server's
+name in `mn.url` and the node's member name in the registry. Do not split one name by path: that
+breaks the certificate, SNI and the subscription URLs. The minimum combined machine is the MN class
+(2 vCPU, 2 GiB RAM, 10 GiB disk); a 1 GB node box gets a preflight warning. The box is built for a
+two- or three-person mesh: losing it costs both the registry and one node, so larger meshes want a
+separate MN or a replica.
+
+**What runs where.** nginx is the only `:80/:443` listener and serves both names by SNI/`Host`: the
+node's `termit.conf` routes its decoy tree and xray paths, while the server's `termit-mn.conf`
+terminates TLS with the server's own certificate and forwards plain HTTP to `127.0.0.1:9443`
+(configurable with `listen`). The server receives the real client address from nginx in
+`X-Real-IP` and trusts it only from loopback; it never proxies and has no route in the core. Both
+roles keep their own binaries, units, state directories (`/var/lib/termit/mn`, `/var/lib/termit/uv`),
+certificate and ACME account. Each role renews its certificate, validates the result with `nginx -t`,
+and only then reloads nginx. The single `:80` listener serves `/.well-known/acme-challenge/` from the
+node's `/var/www/termit/acme` or the server's `/var/www/termit/mn-acme` according to `Host`; no second
+ACME listener exists.
+
+**Install order.** The installers stay separate (`mn.sh`, `uv.sh`) and either order works. When the
+second role is installed it detects the first and enters co-located mode automatically:
+
+- **Node first:** `mn.sh` runs `termit-mn init`, which writes `behind_nginx: true`,
+  `listen: 127.0.0.1:9443`, its own `acme.challenge_webroot` and, unless `--decoy-template` names one,
+  the other decoy archetype. Starting `termit-mn` puts `termit-mn.conf` in nginx, obtains the
+  server's certificate through the shared `:80` challenge listener, and listens on loopback.
+- **Server first:** its standalone `:443` listener is moved behind nginx by the node's `colocation`
+  step (`termit-uv init`): the server configuration gains the loopback listen and webroot, the server
+  restarts, writes its own vhost and yields the public ports. A node installed after a server keeps
+  its own vhost, identity and certificate.
+
+The node's preflight refuses a co-located init while a leftover `inet termit_mn` table is applied:
+remove it with `termit-mn firewall off` or `nft delete table inet termit_mn` first.
+
+A check that leaves from this box is a self-check, not evidence that the node is reachable from
+outside. For a co-located node configure `prober.vantage` with a peer on another network
+(`docs/IMPLEMENTATION_PLAN.md` §5.2.4); a peer's `ok` overrules a local failure while no answer
+changes nothing, and `termit-mn status` names the delegation.
+
+**Firewall and guards.** `termit-uv firewall on` owns the single `inet termit_uv` table; on a combined
+host `termit-mn firewall on` refuses and points at `termit-uv firewall on`, and no `inet termit_mn`
+table is created. Both guards write into the node table's shared ban sets (the node guard reconciles
+the union of both `bans.json` records), and loopback is never banned. The table keeps `:22`, `:80` and
+`:443` open (plus configured UDP ports), so ACME on `:80`, the API behind nginx and the admin unix
+socket are not cut.
+
+**Lifecycle and backups.** `termit-mn update` restarts only `termit-mn`; a node update leaves the
+server alone. `termit-mn uninstall [--purge]` removes only the server's units, `termit-mn.conf`,
+certificates, database/state, its webroot and (with `--purge`) configuration, master key and service
+user; `termit-uv uninstall [--purge]` removes only the node's. The stock nginx vhost returns only when
+no Termit vhost remains, and nginx keeps running. Keep two backups: `termit-mn backup` for the registry
+(the archive includes the master key — without it no pair credential can be derived) and a node
+snapshot of `/etc/termit/uv`, `/var/lib/termit/uv` and the node's certificate files. The master key
+never goes into the node's archive.
+
 ## 4. Install a node
 
 The bootstrap script resolves a release, verifies its checksum, installs the binary and then lets
@@ -585,7 +656,9 @@ sh uv.sh \
   --mn https://mn.example.com/6rfjdqfn5nno --invite ABCD-EFGH-IJKL
 ```
 
-`deploy/install/uv.sh` is that script. Flags worth knowing:
+`deploy/install/uv.sh` is that script. If a management server is already installed on the same host,
+`termit-uv init` detects it, moves it behind nginx on loopback and shares `:80/:443` (§3.5). Flags
+worth knowing:
 
 | Flag | Effect |
 |---|---|
@@ -1216,6 +1289,7 @@ Every one of these is audited on the server.
 | tune the grace | `termit-mn policy set block_after_failed_cycles 4` | how many consecutive failed checks block a node (1–30, default 2 = one grace check); attempts inside a cycle count once |
 | change the enrollment rule | `termit-mn invite policy --mode invite\|invite+approval\|open` | edits `enrollment.mode` in the YAML, comments intact, validated before the write; the running server keeps the old rule until `systemctl restart termit-mn`. `open` needs `--force` |
 | **update the server** | `termit-mn update --check` then `termit-mn update --apply` | backs the registry up first, then the newest published release, verified, swapped, `termit-mn` restarted; rolls the binary back if the restart fails, and the archive is the rollback if the database moved forward (§3) |
+| **uninstall the server** | `termit-mn uninstall [--purge] [--dry-run]` | removes only the server's units, `termit-mn.conf`, certificates, state and (with `--purge`) configuration, webroot and user; on a combined host the node keeps serving and the stock vhost stays parked (§3.5) |
 | **update a node** | `termit-uv upgrade` (on the node) | installs the build the server reported (`termit-uv status` prints it as `server:`), verifies it, keeps `termit-uv.prev`, converges and syncs with the new binary; `--check` reports only, `--to vX.Y.Z` names a release (§4) |
 | **node blocked itself** | `termit-uv unblock` (on the node) | Scenario B: the server re-verifies DNS and the tunnel before re-admitting |
 | **node moved host** | `termit-uv migrate --relocate --domain new.example.net` | Scenario C |
@@ -1549,7 +1623,10 @@ termit-mn guard status|run [--once]
 ```
 
 The table is `inet termit_mn` and it publishes **22, 80 and 443**: 80 stays open for every node's
-certificate renewal, not only while its own order is in flight. The server's units are plain files in
+certificate renewal, not only while its own order is in flight. On a combined host (§3.5) the server
+refuses `firewall on`: `inet termit_uv` is the single owner of the input hook, and the node's
+`termit-uv firewall on` applies the table; both guards then write bans into that table's shared sets,
+and loopback is never banned. The server's units are plain files in
 `deploy/systemd`, not rendered by the binary, so `firewall on` **refuses to run until the rollback timer is
 installed** — an apply with no way back is worse than a refused command:
 

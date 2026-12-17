@@ -25,6 +25,12 @@ wget -q https://github.com/shogun-kub/termit/releases/latest/download/mn.sh
 sh mn.sh --domain mn.example.com --email you@example.com --admin-token-out /etc/termit/mn/admin.token
 ```
 
+Сервер и один узел сети из двух-трёх человек могут делить одну машину и один адрес под двумя
+DNS-именами: `uv.sh` находит установленный сервер и переводит его за nginx, а у каждой роли остаются
+свои сертификат, каталог ACME и приманка. Машине нужно 2 vCPU, 2 ГБ RAM и 10 ГБ диска; её отказ
+уносит обе роли. Для большей сети оставьте отдельный сервер или реплику. См. [Сервер и узел на одном
+адресе](../OPERATIONS.md).
+
 `--version vX.Y.Z` поставит указанный релиз вместо самого свежего (`vX.Y.Z` — тег выпуска, например
 `v0.8.1`); `--base-url` направит скрипт на зеркало, `file://`-URL или локальный каталог (там
 `--version` обязателен: зеркало не может ответить, какой релиз самый свежий). Повторный запуск
@@ -177,7 +183,7 @@ prober:   ready (/usr/local/lib/termit/xray)
 queue:    0 due, next 2026-11-11 12:34 UTC
 cert:     2027-02-08T12:06:44Z (in 89 days)
 mesh:     mn_6f3c0a5e1b2d4c8f (master key: yes, epoch 2)
-  peer mn2      https://mn2.example.com/6rfjdqfn5nno — up to date (41 entries)
+  peer mn2      https://mn2.example.com/6rfjdqfn5nno — up to date (41 entries)
 nodes:    3 (3 active)
 check:    every 24h, times below are UTC
 
@@ -275,7 +281,7 @@ egress:  direct via 203.0.113.9 (measured 2026-11-28T12:00:00Z), but the node is
 отчёт. `uv show` его печатает:
 
 ```
-traffic: 1.1 MiB of 400.0 KiB used, mesh 0 B of 200.0 KiB — limited (full), back 2027-01-01
+traffic: 1.1 MiB of 400.0 KiB used, mesh 0 B of 200.0 KiB — limited (full), back 2027-01-01
 ```
 
 Узел в пределах бюджета печатает те же числа без хвоста. Состояние остаётся `active`, и это не

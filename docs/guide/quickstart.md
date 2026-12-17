@@ -6,7 +6,13 @@ question the installer asks is explained.
 
 You need two machines. One is the **server**: it keeps the list of who is in the network and never
 carries traffic. The other is the **node**: it is the machine your phone actually connects to. Do the
-server first — the node cannot join a server that does not exist yet.
+server first - the node cannot join a server that does not exist yet.
+
+A two- or three-person mesh can put the server and one node on **one machine and one address** under
+two DNS names: the second installer detects the first and moves it behind nginx automatically. That box
+needs 2 vCPU, 2 GB RAM and 10 GB disk, and it carries the coupling: when it fails or is blocked, both the
+registry and one node go together. Larger meshes keep a separate server or replica. The details and the
+backup steps are in [A management server and a node on one address](../OPERATIONS.md).
 
 If anything is unclear, the long versions are [Using a node](using-uv.md) and
 [Running the server](using-mn.md).

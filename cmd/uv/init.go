@@ -10,8 +10,10 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/shogun-kub/termit/internal/colocated"
 	"github.com/shogun-kub/termit/internal/firewall"
 	"github.com/shogun-kub/termit/internal/i18n"
+	mnconfig "github.com/shogun-kub/termit/internal/mn/config"
 	"github.com/shogun-kub/termit/internal/proto"
 	"github.com/shogun-kub/termit/internal/uv/config"
 	"github.com/shogun-kub/termit/internal/uv/install"
@@ -81,9 +83,11 @@ credential is ever regenerated.`)
 	flags.Visit(func(f *flag.Flag) { set[f.Name] = true })
 
 	cfg, err := config.Load(*configFlag)
+	freshConfig := false
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		cfg = config.Default()
+		freshConfig = true
 	case err != nil:
 		fmt.Fprintf(a.stderr, "termit-uv init: %v\n", err)
 		return exitFailure
@@ -123,6 +127,14 @@ credential is ever regenerated.`)
 	}
 	if set["decoy-template"] {
 		cfg.Decoy.Template = *template
+	} else if freshConfig && colocated.MNInstalled() {
+		// A combined default gives the second role the other archetype, so two names on one
+		// address do not look like the same site. A template the operator named wins.
+		first := config.DefaultDecoyTemplate
+		if mncfg, err := mnconfig.Load(colocated.MNConfigPath); err == nil {
+			first = mncfg.Decoy.Template
+		}
+		cfg.Decoy.Template = colocated.OtherDecoyTemplate(first)
 	}
 	switch {
 	case set["warp"] && set["no-warp"]:

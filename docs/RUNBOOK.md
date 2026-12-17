@@ -34,6 +34,8 @@ matches what you see.
 | `termit-uv upgrade` → `the server has not reported its version yet` | the node has not synced since this build learned to remember it | `termit-uv sync`, then `termit-uv upgrade`; or name the release with `--to vX.Y.Z` |
 | `termit-uv upgrade` → `did not converge the node` | the new binary could not converge this host | the previous binary is back in place and nothing else changed; fix what the step printed, then run it again |
 | `termit-uv upgrade` → `the immediate sync failed` | the release is installed and converged, but the node could not sync | the node keeps serving the new release; run `termit-uv sync` when the server is reachable |
+| `termit-mn init` → `a leftover ... inet termit_mn table` | a standalone server's old table is still applied beside the node | remove it with `termit-mn firewall off` or `nft delete table inet termit_mn`, then run init again; on a combined host `inet termit_uv` is the single firewall owner |
+| `termit-mn firewall on` → `this host also runs a node` | the server refuses to own the input hook on a combined host | run `termit-uv firewall on`; the node's table covers both roles and both guards share its ban sets |
 | `termit-mn update --apply` → `the previous binary is back in place; restart the server to run it` | the new build did not survive the restart | `systemctl restart termit-mn`, read the journal, then `termit-mn status` |
 
 When nothing obvious is wrong, the order is `termit-uv doctor` on the node, `termit-mn uv show` on the

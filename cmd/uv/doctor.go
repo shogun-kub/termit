@@ -41,9 +41,10 @@ func (g checkGroups) all() []install.Check {
 
 func (a *application) runDoctor(args []string) int {
 	flags := a.newFlagSet("doctor", `Checks the host, the node and its tunnel. For the host: root, Debian
-release, systemd, architecture, clock, free :80/:443, DNS, the ACME directory, TUN, disk and memory. For an
-installed node: state, services, certificate, decoy and proxy config. For the tunnel: the WARP transport.
-It changes nothing.`)
+release, systemd, architecture, clock, free :80/:443, DNS, the ACME directory, TUN, disk and memory
+(and co-location with a management server when both roles share this machine). For an installed node:
+state, services, certificate, decoy and proxy config. For the tunnel: the WARP transport. It changes
+nothing.`)
 	configFlag := flags.String("config", configPathDefault(), "path to config.yaml")
 	jsonOut := flags.Bool("json", false, "print the report as JSON")
 	if err := flags.Parse(args); err != nil {

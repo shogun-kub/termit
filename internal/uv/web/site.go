@@ -6,9 +6,10 @@ import (
 	"fmt"
 	"path/filepath"
 	"regexp"
-	"strconv"
 	"strings"
 	"text/template"
+
+	"github.com/shogun-kub/termit/internal/nginxconf"
 )
 
 const (
@@ -72,45 +73,7 @@ func (s SiteSpec) TLS() bool { return s.CertPath != "" && s.KeyPath != "" }
 // everywhere older. Guessing wrong in that direction costs a warning on stderr; guessing the other
 // way costs the web tier.
 func SupportsHTTP2Directive(version string) bool {
-	major, minor, patch, ok := parseNginxVersion(version)
-	if !ok {
-		return false
-	}
-	switch {
-	case major != 1:
-		return major > 1
-	case minor != 25:
-		return minor > 25
-	default:
-		return patch >= 1
-	}
-}
-
-// parseNginxVersion reads "nginx/1.22.1" out of what `nginx -v` prints ("nginx version: nginx/1.26.3").
-func parseNginxVersion(version string) (major, minor, patch int, ok bool) {
-	if i := strings.LastIndexByte(version, '/'); i >= 0 {
-		version = version[i+1:]
-	}
-	end := 0
-	for end < len(version) && (version[end] >= '0' && version[end] <= '9' || version[end] == '.') {
-		end++
-	}
-	parts := strings.Split(strings.Trim(version[:end], "."), ".")
-	if len(parts) < 2 {
-		return 0, 0, 0, false
-	}
-	numbers := [3]int{}
-	for i, part := range parts {
-		if i > 2 {
-			break
-		}
-		n, err := strconv.Atoi(part)
-		if err != nil {
-			return 0, 0, 0, false
-		}
-		numbers[i] = n
-	}
-	return numbers[0], numbers[1], numbers[2], true
+	return nginxconf.SupportsHTTP2Directive(version)
 }
 
 func (s SiteSpec) validate() error {

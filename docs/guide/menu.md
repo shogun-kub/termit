@@ -166,11 +166,13 @@ Seven choices; `0` goes back up.
 - `firewall` — the host table: status, on, off, confirm, refresh, restore
 - `bans` — what the guard banned, and your own permanent blocks
 
-**Service** — *token, backups, restore*
+**Service** — *token, backups, restore, uninstall*
 
 - `admin rotate` — replace the admin token you are using
 - `backup` — write a consistent snapshot
 - `restore` — put the database and certificates back; asks for the archive and says the server must be stopped
+- `uninstall` — remove the server's units, nginx vhost, certificates, state and user; the second question
+  adds `--purge`, which also removes the configuration, database, webroot and service user
 - `update` — install the newest published release and restart the server; asks first, keeps the previous
   binary beside it, and puts it back if the restart fails
 - `update --check` — ask GitHub whether a newer release exists; installs nothing

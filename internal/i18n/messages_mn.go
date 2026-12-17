@@ -43,6 +43,10 @@ const (
 	MnEntryGuardHint        Key = "mn.entry.guard.hint"
 	MnEntryRestoreLabel     Key = "mn.entry.restore.label"
 	MnEntryRestoreHint      Key = "mn.entry.restore.hint"
+	MnEntryUninstallLabel   Key = "mn.entry.uninstall.label"
+	MnEntryUninstallHint    Key = "mn.entry.uninstall.hint"
+	MnPromptUninstall       Key = "mn.prompt.uninstall"
+	MnPromptPurge           Key = "mn.prompt.purge"
 	MnNodesHead             Key = "mn.nodes.head"
 	MnNodesListLabel        Key = "mn.nodes.list.label"
 	MnNodesListHint         Key = "mn.nodes.list.hint"
@@ -159,6 +163,10 @@ var messagesMNRU = map[Key]string{
 	MnEntryGuardHint:        "работает ли страж и сколько адресов он забанил",
 	MnEntryRestoreLabel:     "Восстановить из копии",
 	MnEntryRestoreHint:      "вернуть базу и сертификаты из архива; сервер сначала нужно остановить",
+	MnEntryUninstallLabel:   "Удалить сервер",
+	MnEntryUninstallHint:    "снять его юниты, vhost nginx, сертификаты, состояние и пользователя; --purge удаляет и конфигурацию",
+	MnPromptUninstall:       "Удалить сервер? Его юниты и vhost nginx будут сняты, узел на этой машине продолжит работать.",
+	MnPromptPurge:           "Удалить также конфигурацию, базу, сертификаты, webroot и пользователя? Это необратимо.",
 
 	MnNodesHead:          "узлы",
 	MnNodesListLabel:     "Список",
@@ -224,7 +232,7 @@ var messagesMNRU = map[Key]string{
 	MnGroupDefenceLabel: "Защита",
 	MnGroupDefenceHint:  "межсетевой экран и баны",
 	MnGroupServiceLabel: "Обслуживание",
-	MnGroupServiceHint:  "токен, резервные копии, восстановление",
+	MnGroupServiceHint:  "токен, резервные копии, восстановление, удаление",
 	MnPromptNode:        "Узел: домен, ID или часть домена (пусто\u00a0— отмена)",
 	MnPickNodePrompt:    "какой узел?",
 	MnPickNodeCancel:    "отмена",
@@ -281,6 +289,10 @@ var messagesMNEN = map[Key]string{
 	MnEntryGuardHint:        "whether the ban engine runs, and how much it banned",
 	MnEntryRestoreLabel:     "Restore from a snapshot",
 	MnEntryRestoreHint:      "put the database and certificates back from an archive; stop the server first",
+	MnEntryUninstallLabel:   "Uninstall the server",
+	MnEntryUninstallHint:    "remove its units, nginx vhost, certificates, state and user; --purge also removes the configuration",
+	MnPromptUninstall:       "Uninstall the server? Its units and nginx vhost are removed; a node on this host keeps serving.",
+	MnPromptPurge:           "Also remove the configuration, database, certificates, webroot and service user? This cannot be undone.",
 
 	MnNodesHead:          "nodes",
 	MnNodesListLabel:     "List",
@@ -346,7 +358,7 @@ var messagesMNEN = map[Key]string{
 	MnGroupDefenceLabel: "Defence",
 	MnGroupDefenceHint:  "firewall and bans",
 	MnGroupServiceLabel: "Service",
-	MnGroupServiceHint:  "token, backups, restore",
+	MnGroupServiceHint:  "token, backups, restore, uninstall",
 	MnPromptNode:        "Node: domain, id or part of a domain (empty cancels)",
 	MnPickNodePrompt:    "which node?",
 	MnPickNodeCancel:    "cancel",

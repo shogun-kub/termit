@@ -67,7 +67,7 @@ func guardRun(env *Env, args []string) int {
 		fmt.Fprintln(env.Stdout, "guard: security.guard.enabled is false, so the ban engine stays off")
 		return ExitOK
 	}
-	tableName, _ := env.table()
+	tableName, _ := env.sharedTable()
 	engine, err := guard.New(guardSettings(env, component, tableName), env.applier())
 	if err != nil {
 		fmt.Fprintf(env.Stderr, "%s guard: %v\n", name, err)
@@ -121,7 +121,7 @@ func guardStatus(env *Env, args []string) int {
 	if component.Security.Guard.Enabled {
 		state = "on"
 	}
-	tableName, _ := env.table()
+	tableName, _ := env.sharedTable()
 	if *jsonOut {
 		report := map[string]any{
 			"enabled":    component.Security.Guard.Enabled,
@@ -153,10 +153,11 @@ func guardStatus(env *Env, args []string) int {
 // guardSettings wires the loop: the table, the record, the log and the two ladders it applies.
 func guardSettings(env *Env, component *Component, table string) guard.Settings {
 	return guard.Settings{
-		Table:     table,
-		BansPath:  component.Paths.Bans,
-		AccessLog: component.AccessLog,
-		Ladder:    component.Security.Ladder(),
+		Table:           table,
+		BansPath:        component.Paths.Bans,
+		SharedBansPaths: component.SharedBans,
+		AccessLog:       component.AccessLog,
+		Ladder:          component.Security.Ladder(),
 		Failures: guard.Failures{
 			Attempts: component.Security.Guard.Path404.Attempts,
 			Window:   component.Security.Guard.Path404.Window.Std(),

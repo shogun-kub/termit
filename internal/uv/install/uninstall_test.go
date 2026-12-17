@@ -11,11 +11,47 @@ import (
 	"testing"
 	"time"
 
+	"github.com/shogun-kub/termit/internal/colocated"
 	"github.com/shogun-kub/termit/internal/uv/service"
 )
 
 func discardLogger() *slog.Logger {
 	return slog.New(slog.NewTextHandler(io.Discard, &slog.HandlerOptions{}))
+}
+
+func TestUninstallCombinedKeepsTheStockSiteParkedForTheOtherRole(t *testing.T) {
+	t.Parallel()
+	cfg := testConfig(t)
+	sb := newSandbox()
+	ctx := context.Background()
+	installer := newTestInstaller(t, cfg, sb)
+	if _, err := installer.Run(ctx, RunOptions{Skip: []string{"preflight", "certificate"}}); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	// A co-located management server has its own vhost, and the stock site is parked.
+	mnEnabled := filepath.Join(filepath.Dir(cfg.Paths.SitesEnabled), filepath.Base(colocated.MNNginxEnabled))
+	if err := os.WriteFile(mnEnabled, []byte("# management server vhost\n"), 0o644); err != nil {
+		t.Fatalf("write MN vhost: %v", err)
+	}
+	parked := filepath.Join(filepath.Dir(cfg.Paths.NginxSite), "default.termit-disabled")
+	if err := os.WriteFile(parked, []byte("# stock site\n"), 0o644); err != nil {
+		t.Fatalf("write parked stock site: %v", err)
+	}
+	if _, err := Uninstall(ctx, UninstallOptions{
+		Config: cfg, Exec: sb.exec, Logger: discardLogger(), Now: func() time.Time { return engineNow }, Purge: true,
+	}); err != nil {
+		t.Fatalf("Uninstall: %v", err)
+	}
+	if _, err := os.Lstat(mnEnabled); err != nil {
+		t.Errorf("node uninstall touched the management server vhost: %v", err)
+	}
+	if _, err := os.Lstat(parked); err != nil {
+		t.Errorf("stock vhost was restored while the management server vhost remains: %v", err)
+	}
+	stock := filepath.Join(filepath.Dir(cfg.Paths.SitesEnabled), "default")
+	if _, err := os.Lstat(stock); !os.IsNotExist(err) {
+		t.Errorf("stock vhost was enabled on a host with another Termit vhost: %v", err)
+	}
 }
 
 func TestUninstallWithoutPurgeKeepsIdentity(t *testing.T) {

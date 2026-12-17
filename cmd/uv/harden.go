@@ -6,8 +6,10 @@ import (
 	"net/netip"
 	"time"
 
+	"github.com/shogun-kub/termit/internal/colocated"
 	"github.com/shogun-kub/termit/internal/firewall"
 	"github.com/shogun-kub/termit/internal/hardencmd"
+	mnconfig "github.com/shogun-kub/termit/internal/mn/config"
 	"github.com/shogun-kub/termit/internal/uv/config"
 	"github.com/shogun-kub/termit/internal/uv/service"
 	"github.com/shogun-kub/termit/internal/uv/warp"
@@ -46,7 +48,7 @@ func (h *uvHarden) Open(path string) (*hardencmd.Component, error) {
 		return nil, err
 	}
 	addresses := &hardencmd.AddressCache{Now: h.app.now, TTL: 10 * time.Minute}
-	return &hardencmd.Component{
+	component := &hardencmd.Component{
 		Security:   &cfg.Security.Config,
 		ConfigPath: path,
 		UnitDir:    cfg.Paths.UnitDir,
@@ -64,7 +66,18 @@ func (h *uvHarden) Open(path string) (*hardencmd.Component, error) {
 			}
 			return extra
 		},
-	}, nil
+	}
+	if colocated.MNInstalled() {
+		component.SharedBans = []string{mnBansPath()}
+	}
+	return component, nil
+}
+
+func mnBansPath() string {
+	if cfg, err := mnconfig.Load(colocated.MNConfigPath); err == nil {
+		return cfg.BansPath()
+	}
+	return colocated.MNBansPath
 }
 
 // warpEndpoint is the peer this node's tunnel dials. The guard must never ban it, whatever warp.mode

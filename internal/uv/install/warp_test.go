@@ -205,8 +205,8 @@ func TestWarpStepRegistersTheWireGuardIdentityOnce(t *testing.T) {
 	if calls != 1 {
 		t.Errorf("the second run registered again (%d calls)", calls)
 	}
-	if !strings.Contains(second.Steps()[4].Name(), "warp") {
-		t.Fatal("the pipeline moved; this test assumed warp is the fifth step")
+	if !strings.Contains(second.Steps()[5].Name(), "warp") {
+		t.Fatal("the pipeline moved; this test assumed warp is the sixth step (after co-location)")
 	}
 }
 

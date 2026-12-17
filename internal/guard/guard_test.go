@@ -320,6 +320,47 @@ func TestExpiredBansLeaveTheKernel(t *testing.T) {
 	}
 }
 
+// TestSharedBansStayInTheKernel: on a combined host both guards share inet termit_uv. Each reconciles
+// the union of its own record and the other role's, so one guard never deletes the other's bans.
+func TestSharedBansStayInTheKernel(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	now := time.Date(2026, 11, 15, 12, 0, 0, 0, time.UTC)
+	ownPath := filepath.Join(dir, "uv-bans.json")
+	sharedPath := filepath.Join(dir, "mn-bans.json")
+	shared := &firewall.Bans{SchemaVersion: firewall.BansSchemaVersion, Bans: []firewall.Ban{
+		{IP: "203.0.113.50", Signal: firewall.SignalOperator, Count: 1, Last: now},
+	}}
+	if err := firewall.SaveBans(sharedPath, shared); err != nil {
+		t.Fatalf("SaveBans: %v", err)
+	}
+	kernel := &fakeNft{table: true, sets: map[string][]string{"banned4": {"203.0.113.50"}}}
+	engine, err := New(Settings{
+		Table:           firewall.NodeTable,
+		BansPath:        ownPath,
+		SharedBansPaths: []string{sharedPath},
+		Ladder: firewall.Ladder{
+			Window:  24 * time.Hour,
+			Scan:    firewall.Escalation{First: time.Hour, Repeat: 24 * time.Hour},
+			Path404: firewall.Escalation{First: 5 * time.Minute, Repeat: time.Hour, Double: true},
+		},
+		Now: func() time.Time { return now },
+	}, firewall.Applier{Runner: kernel})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	if err := engine.Cycle(context.Background()); err != nil {
+		t.Fatalf("Cycle: %v", err)
+	}
+	if containsWrite(kernel.writes, "delete element inet termit_uv banned4 { 203.0.113.50 }") {
+		t.Errorf("the guard removed the other role's ban: %v", kernel.writes)
+	}
+	loaded, err := firewall.LoadBans(sharedPath)
+	if err != nil || loaded == nil || len(loaded.Bans) != 1 {
+		t.Errorf("the shared record was changed: %+v (%v)", loaded, err)
+	}
+}
+
 // TestNoTableIsNoWork: with no table applied the guard reads nothing, writes nothing and creates no
 // record. This is what makes it safe to ship enabled on a node whose operator never ran `firewall on`.
 func TestNoTableIsNoWork(t *testing.T) {

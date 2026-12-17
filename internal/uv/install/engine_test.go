@@ -25,9 +25,10 @@ var engineNow = time.Date(2026, 11, 9, 15, 0, 0, 0, time.UTC)
 const skippedSteps = 3
 
 // presentOnAFreshNode counts the steps that report "already done" on a node that has none of the work:
-// the egress probe, whose sandboxed core never becomes active, and the two retire steps, which have
-// nothing to retire because neither transport was ever enabled.
-const presentOnAFreshNode = 3
+// the egress probe, whose sandboxed core never becomes active, the two retire steps, which have
+// nothing to retire because neither transport was ever enabled, and the co-location check, which
+// finds no management server on this host.
+const presentOnAFreshNode = 4
 
 type sandbox struct {
 	exec     *fakeExecutor
@@ -312,9 +313,10 @@ func TestEngineResumesAfterFailure(t *testing.T) {
 		t.Fatalf("resume Run: %v", err)
 	}
 	counts := resumeReport.Counts()
-	// Five now: the two steps before the failure, the egress probe, which the fake sandbox reports as
-	// skipped because its core is never active, and the two transport retire steps, which find nothing.
-	if counts[state.StepPresent] != 5 || counts[state.StepOK] != len(resumed.Steps())-skippedSteps-5 {
+	// Seven now: the two steps before the failure, the co-location check (no management server on this
+	// host), the egress probe, which the fake sandbox reports as skipped because its core is never
+	// active, and the two transport retire steps, which find nothing.
+	if counts[state.StepPresent] != 6 || counts[state.StepOK] != len(resumed.Steps())-skippedSteps-6 {
 		t.Errorf("resume counts = %v, want the two steps before the failure present and the rest ok: %+v", counts, resumeReport.Steps)
 	}
 	if !resumed.State().Installed() {

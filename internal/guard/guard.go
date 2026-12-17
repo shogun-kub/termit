@@ -50,6 +50,10 @@ type Settings struct {
 	Table string
 	// BansPath is bans.json.
 	BansPath string
+	// SharedBansPaths are the other role's bans records when both roles share one table: reconcile
+	// keeps the union of all active records in the kernel, so two guards cannot delete each other's
+	// bans. This guard only writes BansPath.
+	SharedBansPaths []string
 	// AccessLog is the web server's log; empty turns the 4xx signal off.
 	AccessLog string
 	Ladder    firewall.Ladder
@@ -271,12 +275,22 @@ func (g *Guard) decide(bans *firewall.Bans, signal firewall.Signal, ip string, n
 // comes back empty and the file refills it.
 func (g *Guard) reconcile(ctx context.Context, bans *firewall.Bans, now time.Time) error {
 	wanted := map[string]time.Duration{}
-	for _, ban := range bans.Active(now) {
-		addr, err := netip.ParseAddr(ban.IP)
-		if err != nil {
-			continue
+	add := func(records *firewall.Bans) {
+		for _, ban := range records.Active(now) {
+			addr, err := netip.ParseAddr(ban.IP)
+			if err != nil {
+				continue
+			}
+			wanted[addr.String()] = ban.Remaining(now)
 		}
-		wanted[addr.String()] = ban.Remaining(now)
+	}
+	add(bans)
+	for _, path := range g.settings.SharedBansPaths {
+		shared, err := firewall.LoadBans(path)
+		if err != nil {
+			return fmt.Errorf("guard: read shared bans %s: %w", path, err)
+		}
+		add(shared)
 	}
 	var problems []error
 	for _, set := range []string{"banned4", "banned6"} {

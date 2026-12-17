@@ -155,6 +155,11 @@ func (s *certificateStep) Run(ctx context.Context) error {
 			return err
 		}
 	case s.e.serviceActive(ctx, nginxUnit):
+		// Validate the renewed certificate and the vhost that names it before reloading, so a bad
+		// file never takes the web tier down.
+		if _, err := s.e.exec.Run(ctx, Cmd{Name: "nginx", Args: []string{"-t", "-q"}}); err != nil {
+			return fmt.Errorf("nginx rejects the renewed certificate: %w", err)
+		}
 		if _, err := s.e.exec.Run(ctx, Cmd{Name: "systemctl", Args: []string{"reload", nginxUnit}}); err != nil {
 			return fmt.Errorf("reload nginx after the certificate: %w", err)
 		}

@@ -34,6 +34,8 @@
 | `termit-uv upgrade` → `the server has not reported its version yet` | узел не синхронизировался с тех пор, как эта сборка научилась запоминать версию сервера | `termit-uv sync`, затем `termit-uv upgrade`; либо назовите релиз: `--to vX.Y.Z` |
 | `termit-uv upgrade` → `did not converge the node` | новый бинарник не смог свести конфигурацию этой машины | предыдущий бинарник уже возвращён на место, больше ничего не изменилось; исправьте то, что напечатал шаг, и запустите снова |
 | `termit-uv upgrade` → `the immediate sync failed` | релиз установлен и конфигурация сведена, но узел не смог синхронизироваться | узел продолжает работать на новом релизе; выполните `termit-uv sync`, когда сервер доступен |
+| `termit-mn init` → `a leftover ... inet termit_mn table` | рядом с узлом всё ещё действует старая таблица отдельного сервера | удалите её: `termit-mn firewall off` или `nft delete table inet termit_mn`, затем запустите init снова; на совмещённой машине межсетевым экраном владеет только `inet termit_uv` |
+| `termit-mn firewall on` → `this host also runs a node` | на совмещённой машине сервер отказывается владеть хуком входа | выполните `termit-uv firewall on`: таблица узла обслуживает обе роли, а стражи делят её наборы банов |
 | `termit-mn update --apply` → `the previous binary is back in place; restart the server to run it` | новая сборка не пережила перезапуск | `systemctl restart termit-mn`, прочитайте журнал, затем `termit-mn status` |
 
 Когда ничего явно не сломано, порядок такой: `termit-uv doctor` на узле, `termit-mn uv show` на

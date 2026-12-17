@@ -9,6 +9,11 @@ one page, and it explains what a node and the server are.
 You need: a Debian 13 box, root access, a DNS name pointing at it, ports 80 and 443 free, and an
 invite code from whoever runs the management server ([running the server](using-mn.md)).
 
+If the management server already runs on this same machine, `termit-uv init` detects it, moves it
+behind nginx on a loopback port under its own DNS name and gives the node the other decoy archetype;
+the box then needs 2 vCPU, 2 GB RAM and 10 GB disk and loses both roles when it fails. See [A
+management server and a node on one address](../OPERATIONS.md).
+
 If you would rather pick from a list than remember flags, run `termit-uv` with no arguments on the node: that
 is [the interactive menu](menu.md), and every entry prints the command it runs.
 

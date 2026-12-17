@@ -702,6 +702,7 @@ var everyCommand = map[string]struct {
 	"update":     {menu: i18n.MnEntryUpdateLabel, why: "--check has its own entry"},
 	"sub":        {menu: i18n.MnEntrySubLabel, why: "rotate is the only sub verb this build has"},
 	"home":       {menu: i18n.MnNodesHandoffLabel, why: "handoff is the only home verb this build has"},
+	"uninstall":  {menu: i18n.MnEntryUninstallLabel},
 	"epoch":      {menu: i18n.MnEntryEpochLabel, why: "rotate is the only epoch verb this build has"},
 	"status":     {menu: i18n.MnEntryStatusLabel},
 	"firewall":   {menu: i18n.MnEntryFirewallLabel, why: "rollback belongs to the rollback timer"},
@@ -797,7 +798,7 @@ func TestTheServerMenuTreeFitsOnOneScreen(t *testing.T) {
 	walk(top)
 	// 15 commands, with the node verb menu and the two hardening tables turned into levels of their own,
 	// plus the check-only update, the handoff and the adoption the CLI always had.
-	if leaves != 39 {
-		t.Errorf("the tree has %d leaves, want 39", leaves)
+	if leaves != 40 {
+		t.Errorf("the tree has %d leaves, want 40", leaves)
 	}
 }

@@ -69,23 +69,33 @@ func Ensure(ctx context.Context, opts Options) (Paths, error) {
 		}
 	}
 
+	challengeDir := ""
+	if cfg.BehindNginx {
+		challengeDir = cfg.ACME.ChallengeWebroot
+		if challengeDir == "" {
+			return Paths{}, errors.New("cert: behind_nginx needs acme.challenge_webroot")
+		}
+	}
 	manager, err := acme.New(acme.Config{
 		Domain:        cfg.Domain,
 		Email:         cfg.ACME.Email,
 		DirectoryURL:  cfg.ACME.Directory,
 		SkipTLSVerify: cfg.ACME.SkipTLSVerify,
 		CertDir:       cfg.CertDir(),
+		ChallengeDir:  challengeDir,
 		RenewBefore:   renewBefore,
 	})
 	if err != nil {
 		return Paths{}, err
 	}
 
-	stop, err := serveChallenges(ctx, cfg.ACME.ChallengeListen, manager.ChallengeHandler())
-	if err != nil {
-		return Paths{}, err
+	if !cfg.BehindNginx {
+		stop, err := serveChallenges(ctx, cfg.ACME.ChallengeListen, manager.ChallengeHandler())
+		if err != nil {
+			return Paths{}, err
+		}
+		defer stop()
 	}
-	defer stop()
 
 	result, err := manager.Issue(ctx)
 	if err != nil {

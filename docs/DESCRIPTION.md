@@ -708,6 +708,12 @@ are acceptance requirements, not aspirations:
 |---|---|---|---|---|
 | UV | 1 | 1 GB | 10 GB | Debian 13, amd64 or arm64, often an unprivileged LXC container |
 | MN | 2 | 2 GB | 10 GB | single binary + SQLite + probe worker |
+| Combined MN + UV | 2 | 2 GB | 10 GB | both roles on one address, nginx sole `:80/:443` owner (§13.5) |
+
+A combined host is built for a two- or three-person mesh: one address costs both the registry and one
+node when it fails or is blocked, and the guide says so next to the install command. It needs the MN
+class of machine; a 1 GB node box is flagged in preflight, while a 1 vCPU / 1 GB box remains the normal
+node target. Larger meshes want a separate MN or a replica.
 
 Steady-state budget on a UV (1 GB): kernel and base system ~80 MB, `sshd`/`systemd`/`journald`
 ~50 MB, nginx ~10–20 MB, Xray with a handful of clients (XHTTP only, no TLS in the proxy) ~40–70 MB,
@@ -799,12 +805,14 @@ failing step.
 
 `termit-uv uninstall` removes exactly what the manifest lists, plus the vhost and the units, and puts the
 distribution's default vhost back where it found it. It never removes packages: nginx may serve other
-sites on the host, and it stays running with the stock page once Termit's vhost is gone.
+sites on the host, and it stays running with the stock page once Termit's vhost is gone. On a combined
+host it leaves the management server's `termit-mn.conf` and keeps the stock site parked while any
+Termit vhost remains.
 
-`termit-uv init` converges one step at a time: `preflight`, `user`, `dirs`, `packages`, `warp`,
-`xray-binary`, `identity`, `decoy`, `xray-config`, `web`, `units`, `certificate`, `start`, `warp-egress`
-(plus the QUIC transport's and the MASQUE sidecar's own steps, which exist only when the configuration
-asks for them). A step whose effect is already present
+`termit-uv init` converges one step at a time: `preflight`, `user`, `dirs`, `packages`, `colocation`,
+`warp`, `xray-binary`, `identity`, `decoy`, `xray-config`, `web`, `units`, `certificate`, `start`,
+`warp-egress` (plus the QUIC transport's and the MASQUE sidecar's own steps, which exist only when the
+configuration asks for them). A step whose effect is already present
 does nothing, an interrupted run resumes, and `--only/--skip/--force/--dry-run` make the pipeline
 inspectable. Every generated file is checked before it becomes live: `xray -test` for the core config
 (with the previous file restored on failure) and `nginx -t` for the vhost (same rollback).
@@ -906,6 +914,45 @@ termit-mn status            # state counts, per-node last/next check, effective 
 
 On a node the equivalent pair is `termit-uv status` (its `server:` line is the build the server
 reported) and `termit-uv upgrade`, which installs exactly that build (§13.2).
+
+### 13.5 A management server and a node on one address
+
+Both roles can share one machine and one address through **two DNS names**: the management server's
+name in `mn.url` and the node's member name in the registry. One name split by path is rejected because
+it breaks the certificate, SNI and the subscriptions. nginx is the only `:80/:443` listener (the node's
+installer already owns it) and routes by SNI and `Host`: the node's name reaches its static decoy and
+xray paths; the management server's name reaches the server on a loopback HTTP port
+(`127.0.0.1:9443`, configurable) with its own vhost `termit-mn.conf`. The node's vhost stays
+`termit.conf`. The server receives the real client address from nginx in `X-Real-IP` and trusts that
+header only from loopback; it never proxies and gets no route in the core.
+
+Each role keeps its own leaf, ACME account, renewal schedule and challenge webroot (the node
+`/var/www/termit/acme`, the server `/var/www/termit/mn-acme`); nginx's single `:80` serves both
+`/.well-known/acme-challenge/` locations by `Host`, and each role validates its certificate with
+`nginx -t` before reloading nginx. There is no second ACME listener and no second TLS terminator. The
+server's configuration gains `behind_nginx: true`, `listen: 127.0.0.1:9443` and
+`acme.challenge_webroot`; its certificate lives in its own data directory as before. Decoy seeds stay
+independent, and a fresh second role picks the other archetype unless the operator names one.
+
+Installers stay separate (`mn.sh`, `uv.sh`) and either order works: the second detects the first and
+enters co-located mode. An installed standalone server is moved to loopback by the node's `colocation`
+step and restarted before nginx takes the public ports; a node installed after a server keeps its own
+vhost and certificate. A check from the same box is a self-check: configure `prober.vantage` with a
+peer on another network so the co-located node's external reachability is judged from outside
+(§5.2.4). The host has **one firewall owner**: `termit-uv firewall on` owns
+`inet termit_uv`; `termit-mn firewall on` refuses there and points at it, no `inet termit_mn` table is
+created, and a leftover `termit_mn` table makes a co-located init refuse until removed. Both guards
+write into the table's shared ban sets; loopback is never banned. One firewall table still governs only
+`22`, `80` and `443` (plus any configured UDP ports), so ACME on `:80`, the API behind nginx and the
+admin unix socket are not cut.
+
+Lifecycle stays independent: `termit-mn update` restarts only `termit-mn`, a node update leaves the
+server alone. `termit-mn uninstall [--purge]` removes only the server's units, `termit-mn.conf`,
+certificates, state and (with `--purge`) configuration, webroot and user; `termit-uv uninstall` removes
+only the node's. The stock nginx vhost returns only when no Termit vhost remains, and nginx keeps
+running. Backups stay two: the MN registry archive (`termit-mn backup`, which includes the master key)
+and a node snapshot of its configuration, state and certificates; the master key never enters the
+node's archive.
 
 ## 14. Data model (MN, SQLite)
 
