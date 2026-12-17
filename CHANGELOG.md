@@ -3,6 +3,56 @@ What each release changed, written for the people who run Termit. Newest first;
 carries every section back to the last release: the versions in between were handed out only as
 pre-releases, and whoever installs the release skipped them.
 
+## 0.8.2 — 2026-12-17
+
+### Added
+
+- **The management server and a node can share one machine and one address.** Two DNS names point at
+  one box: nginx remains the only listener on `:80` and `:443` and routes by SNI/`Host`; the server
+  listens on plain HTTP on loopback (`127.0.0.1:9443` by default) behind its own `termit-mn.conf`
+  vhost, and the node keeps `termit.conf`. Each role keeps its own certificate, ACME account, webroot
+  and renewal schedule, with the shared `:80` listener serving separate challenge webroots. A fresh
+  combined install picks the other decoy archetype for the second role unless the operator names one.
+  Both install orders work: the second installer detects the existing role, moves a standalone server
+  behind nginx and converges. The box needs 2 vCPU, 2 GB RAM and 10 GB disk, and its failure or a block
+  loses both roles; larger meshes keep a separate server or replica.
+
+- **`termit-mn uninstall [--purge] [--dry-run]`.** Removes the server's units, nginx vhost,
+  certificates, state and service user; `--purge` also removes the configuration, database, ACME
+  webroot and service user. The menu, completion and `--help` include it.
+
+### Changed
+
+- **A node syncs immediately after `termit-uv upgrade`.** The new binary converges and then runs a
+  sync, so its agent version reaches the server without waiting for the next cycle. A failed sync is
+  a warning, and the upgraded node keeps serving.
+
+- **The MASQUE sidecar moves to usque 5.0.0.** Linux archives are pinned by SHA-256, `init` now checks
+  the installed binary's digest, and the start step restarts both usque units when the binary or unit
+  changes, so a node on an older pin actually moves. The transport-switch test covers `wireguard`,
+  `proxy` and `usque` as fallbacks for one another.
+
+- **Dependency refresh.** Go 1.27.5 is required to build (security and bug fixes in `net/http`,
+  `encoding/json`, `mime` and the toolchain). Hysteria moves to 2.14.1 (binary and `core/v2` module),
+  `golang.org/x/crypto` to 0.62.0 and `modernc.org/sqlite` to 1.64.0; the controlled tidy brings
+  `x/net` 0.65.0, `x/sys` 0.51.0, `x/text` 0.45.0 and `x/exp` with it. Xray stays at 26.11.9, and the
+  Cloudflare WARP package still comes from Cloudflare's apt repository.
+
+- **One firewall owner on a combined host.** `inet termit_uv` is the only firewall table when both roles
+  share a box; `termit-mn firewall on` refuses there and points at `termit-uv firewall on`. Both guards
+  share the node's table and ban sets and ignore loopback, and a leftover `inet termit_mn` table makes
+  a co-located `init` refuse until it is removed.
+
+### Fixed
+
+- **Removing one role leaves the other serving.** `termit-mn uninstall` leaves the node, its vhost and
+  nginx alone. `termit-uv uninstall` leaves the server's vhost and certificates alone, and the stock
+  nginx default vhost returns only when no Termit vhost remains; nginx keeps running.
+
+- **The sniffing advisory is resolved.** The Go record was corrected on 2026-12-16 to name
+  `github.com/apernet/hysteria/extras/v2` over 2.5.0–2.8.2, fixed in 2.8.2; `govulncheck` no longer
+  reports GO-2026-5288 and the stale exclusion was removed from `deploy/vulnerabilities.json`.
+
 ## 0.8.1 — 2026-12-16
 
 ### Added
