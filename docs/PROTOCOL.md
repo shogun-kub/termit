@@ -267,7 +267,7 @@ Response:
   "next_sync_after": "2026-11-11T04:15:00Z",
   "mesh_generation": "9f3c1a2b4d5e7788",
   "server_version": "v0.6.0",
-  "min_agent_version": "v0.8.1"
+  "min_agent_version": "v0.8.2"
 }
 ```
 

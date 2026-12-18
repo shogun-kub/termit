@@ -35,7 +35,7 @@ loses both roles when it fails; larger meshes keep a separate server or replica.
 server and a node on one address](../OPERATIONS.md).
 
 `--version vX.Y.Z` installs that release instead of the newest (`vX.Y.Z` is a release tag —
-`v0.8.1`, for example); `--base-url` points the script at a mirror, a `file://` URL or a local
+`v0.8.2`, for example); `--base-url` points the script at a mirror, a `file://` URL or a local
 directory (where `--version` is required, because a mirror cannot answer "newest"). Re-running the
 script is the upgrade, and it needs no flags: the domain is read from the installed configuration,
 the newest release is resolved again, and the service is restarted. `--mode` is passed through to

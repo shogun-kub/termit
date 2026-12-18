@@ -223,7 +223,7 @@ restores the previous binary by itself. A sync that fails is reported and leaves
 If it says the server has not reported its version, run `termit-uv sync` first (or name
 the release: `--to vX.Y.Z`). The bootstrap script is the other short path — it installs the newest
 release, or the one `--version` names, and runs the same `init` (`vX.Y.Z` is a release tag —
-`v0.8.1`, for example):
+`v0.8.2`, for example):
 
 ```bash
 sh uv.sh --no-enroll                     # the newest release

@@ -3,8 +3,8 @@
 ## 1. How to read this document
 
 Companion to [`DESCRIPTION.md`](DESCRIPTION.md). This document is ordered by implementation order:
-what shipped long ago first, then `0.8.0` and `0.8.1` — what they carried, what is left for `0.8.2`, and
-what is parked. For each release it says what shipped and why, keeps the design notes that belong to it,
+what shipped long ago first, then `0.8.0`, `0.8.1` and `0.8.2` — what they carried, and what is
+parked. For each release it says what shipped and why, keeps the design notes that belong to it,
 and records what a lab or production pass observed. The decisions and the risks we are buying down are
 kept in the sections a reader needs while working (§7).
 
@@ -2500,13 +2500,13 @@ certificates, the keys and the client links stayed, `doctor` ended `ok`, and the
 after the nodes synced. That run also settled the shape of the page: 0.6.0 has no `update`/`upgrade`, so
 the jump to 0.7.0 is the scripts', and the commands the release adds are what a 0.7.0 mesh uses after it.
 
-## 5. 0.8.0, 0.8.1 and what is left
+## 5. 0.8.0 through 0.8.2 and what is left
 
 `0.8.0` shipped on 2026-12-07 and was promoted on 2026-12-08 (§5.2.8); `0.8.1` shipped on 2026-12-16 and
-carries the byte budget (§5.2.2). This chapter keeps the scope each was planned with and what it actually
-carried (§5.1, §5.2), then the combined box left for `0.8.2` (§5.2.3) and the parked items with the
-condition that un-parks each (§5.3). Everything here names the rule or the decision behind it, so nobody
-re-discovers it from scratch.
+carries the byte budget (§5.2.2); `0.8.2` shipped on 2026-12-18 with the combined box (§5.2.3). This
+chapter keeps the scope each was planned with and what it actually carried (§5.1, §5.2), then the parked
+items with the condition that un-parks each (§5.3). Everything here names the rule or the decision behind
+it, so nobody re-discovers it from scratch.
 
 ### 5.1 Small items folded into 0.8.0
 
@@ -2559,9 +2559,9 @@ fixed in 2.8.2. `govulncheck` no longer reports it, the exclusion was removed fr
 `deploy/vulnerabilities.json`, and the pinned Hysteria moved to 2.14.1 alongside Go 1.27.5, `x/crypto`
 0.62.0 and `modernc.org/sqlite` 1.64.0.
 
-**The two items the release left.** Traffic limits (§5.2.2) shipped in `0.8.1` on 2026-12-16. The
-combined box (§5.2.3) is `0.8.2`: it changes the install and uninstall path of both binaries; its
-decisions were taken on 2026-12-16 (`QUESTIONS.md` §0d).
+**The two items the release left.** Traffic limits (§5.2.2) shipped in `0.8.1` on 2026-12-16, and the
+combined box (§5.2.3) in `0.8.2` on 2026-12-18; it changed the install and uninstall path of both binaries,
+with its decisions taken on 2026-12-16 (`QUESTIONS.md` §0d).
 
 **What 0.8.0 actually carried, 2026-11-28.** Four of the six: §5.2.1 (a second management server in the
 mesh, with the ten lab drills green), §5.2.4 (the second vantage, including the `status` line and the
@@ -2905,7 +2905,7 @@ its own TLS listener on `:443` and its ACME challenge listener on `:80` (`docs/O
 two- or three-person mesh that second box is the most expensive part of the deployment, and the natural
 request is one VPS that runs both binaries.
 
-**Next release, `0.8.2`; decisions taken 2026-12-16 (`QUESTIONS.md` §0d).** The owner scheduled this
+**`0.8.2`, shipped 2026-12-18; decisions taken 2026-12-16 (`QUESTIONS.md` §0d).** The owner scheduled this
 item for `0.8.2` on 2026-12-16. It is a topology change, not a packaging one: the invariants are written
 against "one process owns the ports and the certificate" (`DESCRIPTION.md` §11), and nothing here weakens
 them. The design is fixed:

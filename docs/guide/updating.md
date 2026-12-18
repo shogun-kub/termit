@@ -4,7 +4,7 @@
 
 The server and its nodes update separately: the server replaces its own binary, and a node installs the
 release its server reports. The server always goes first. A half-updated mesh keeps carrying traffic —
-`api_version` is 1 in 0.6.0 through 0.8.1.
+`api_version` is 1 in 0.6.0 through 0.8.2.
 
 `termit-mn update` and `termit-uv upgrade` arrived in 0.7.0, so a 0.6.0 install does not have them yet.
 Getting to 0.7.0 means running the installer scripts again, this time with `--version v0.7.0`. From

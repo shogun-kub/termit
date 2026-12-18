@@ -82,7 +82,7 @@ wget -q https://github.com/shogun-kub/termit/releases/latest/download/uv.sh
 sh uv.sh --wizard
 ```
 
-In these commands `vX.Y.Z` is a release tag — `v0.8.1`, for example.
+In these commands `vX.Y.Z` is a release tag — `v0.8.2`, for example.
 
 `wget` is part of a standard Debian 13 install; `curl -fsSLO <same URL>` works identically if you have
 it, and the installers themselves fetch with either.
@@ -117,7 +117,7 @@ Deliberate design choices worth knowing before you deploy it:
 
 ## Status
 
-`v0.8.1` is the newest release. M1–M5 are implemented and verified on a three-machine acceptance lab
+`v0.8.2` is the newest release. M1–M5 are implemented and verified on a three-machine acceptance lab
 (Debian 13 in unprivileged containers), and the release pipeline builds verified artifacts for
 linux/amd64 and linux/arm64. Since `0.4.0` the WARP tunnel runs inside the proxy core instead of a
 sidecar, so it needs no `/dev/net/tun`, and `warp.family` decides which address family leaves through it;
@@ -130,7 +130,10 @@ rendering of the profile for clients that cannot read XHTTP, the server's own me
 node's traffic leaves from, and shell completion for both binaries; `0.8.1` gives a node a byte budget —
 a cap for the plan, a share for the mesh, a reserve under the cap and a period that turns it over — with
 the numbers in `termit-uv status` and a server that drops a node at its limit from every peer set and
-every subscription. The passes behind the releases are
+every subscription; `0.8.2` puts the management server and a node on one machine behind one nginx that
+keeps `:80` and `:443`, with a separate certificate, decoy site and ACME challenge directory for each
+role, `termit-mn uninstall` to remove the server without stopping the node, a sync right after
+`termit-uv upgrade`, and the MASQUE sidecar on usque 5.0.0. The passes behind the releases are
 recorded in [`docs/IMPLEMENTATION_PLAN.md`](docs/IMPLEMENTATION_PLAN.md) (§3.4.11 for `0.3.2`,
 §3.5.11–§3.5.15 for `0.4.0`–`0.4.2`, §3.8.2 for `0.6.0`, §4.7 for `0.7.0`): three production hosts — a
 management server in a container and two nodes behind real domains — with the host firewall confirmed and
@@ -142,6 +145,8 @@ what was proved and what the registry still shows on 0.7.0.
 `0.8.1` was published on 2026-12-16: the production server and the three nodes this repository's owner
 holds took it the same day, migrating the registry 11 → 12; four other nodes stay on 0.8.0 until their
 owners update, and [`docs/IMPLEMENTATION_PLAN.md`](docs/IMPLEMENTATION_PLAN.md) §5.2.9 records the pass.
+`0.8.2` was published on 2026-12-18: the combined server-and-node box is documented in
+[Running the server](docs/guide/using-mn.md) and [Using a node](docs/guide/using-uv.md).
 `v0.3.2` and its predecessors carry their own sections of the same changelog. See
 [what is planned](#what-is-planned).
 
@@ -188,15 +193,11 @@ No dates: the order is the order it will be attempted, and a release takes an it
 one is proved on production. The constraints behind each are in
 [`docs/IMPLEMENTATION_PLAN.md`](docs/IMPLEMENTATION_PLAN.md) §5.
 
-**Next release — 0.8.2**
+**No next release is scheduled yet.**
 
-One item is scheduled:
-
-- **The server and a node on one machine.** Two boxes are the expensive part of a small mesh. One box runs
-  both roles behind nginx as the only `:80`/`:443` listener, on two separate names with their own
-  certificates, decoy sites and loopback ports; the node's firewall owns the single host table. The
-  decisions are in [`docs/QUESTIONS.md`](docs/QUESTIONS.md) §0d and
-  [`docs/IMPLEMENTATION_PLAN.md`](docs/IMPLEMENTATION_PLAN.md) §5.2.3.
+The server and a node on one machine shipped in `0.8.2`; the decisions are in
+[`docs/QUESTIONS.md`](docs/QUESTIONS.md) §0d and the design record in
+[`docs/IMPLEMENTATION_PLAN.md`](docs/IMPLEMENTATION_PLAN.md) §5.2.3.
 
 **Parked** — wanted, understood, and waiting for a reason outside this repository
 ([`docs/IMPLEMENTATION_PLAN.md`](docs/IMPLEMENTATION_PLAN.md) §5.3): a relay envelope for two servers that
