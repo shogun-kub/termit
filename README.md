@@ -143,10 +143,15 @@ trace, the owner's page reachable over TLS, and a phone app passing traffic thro
 took it that day, and [`docs/IMPLEMENTATION_PLAN.md`](docs/IMPLEMENTATION_PLAN.md) §5.2.8 records
 what was proved and what the registry still shows on 0.7.0.
 `0.8.1` was published on 2026-12-16: the production server and the three nodes this repository's owner
-holds took it the same day, migrating the registry 11 → 12; four other nodes stay on 0.8.0 until their
-owners update, and [`docs/IMPLEMENTATION_PLAN.md`](docs/IMPLEMENTATION_PLAN.md) §5.2.9 records the pass.
-`0.8.2` was published on 2026-12-18: the combined server-and-node box is documented in
-[Running the server](docs/guide/using-mn.md) and [Using a node](docs/guide/using-uv.md).
+holds took it the same day, migrating the registry 11 → 12; the four other nodes stayed on 0.8.0 until
+their owners updated, and [`docs/IMPLEMENTATION_PLAN.md`](docs/IMPLEMENTATION_PLAN.md) §5.2.9 records the
+pass.
+`0.8.2` was published on 2026-12-18: the production server and the three nodes this repository's owner
+holds took it the same day, with the combined box documented in
+[Running the server](docs/guide/using-mn.md) and [Using a node](docs/guide/using-uv.md); four other nodes
+stay on 0.8.1 until their owners update, and
+[`docs/IMPLEMENTATION_PLAN.md`](docs/IMPLEMENTATION_PLAN.md) §5.2.10 records the pass, including the
+running `usque` binary replacement on `then4` that needed a stop and a re-run.
 `v0.3.2` and its predecessors carry their own sections of the same changelog. See
 [what is planned](#what-is-planned).
 

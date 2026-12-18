@@ -3246,6 +3246,31 @@ back, after which `warp status` and `doctor` were green. One `termit-uv agent --
 Four more nodes in the registry are other people's machines; this workstation holds no key for them, so
 they stay on `0.8.0` until their owners update, and the server keeps them `active` with `check_ok`.
 
+#### 5.2.10 The 0.8.2 production pass, 2026-12-18
+
+The production server took `v0.8.2` first with `sh mn.sh --version v0.8.2`: registry backed up to
+`termit-20261218T135742Z.tar.gz`, schema stayed 12, all seven nodes active, the certificate unchanged
+(to 2027-02-08), `config.yaml` digest unchanged (`2a0f65c5…`), and the old binary kept at
+`/root/termit-mn-081`. `termit-mn check now --all` returned `check_ok` for all seven nodes.
+
+The three nodes this workstation can reach took `sh uv.sh --version v0.8.2 --no-enroll` the same day:
+`then5`, `then4` and `gn`. Each kept its `config.yaml`, `xray.json` and `hysteria.yaml` digests, its
+firewall table and its transport, and came back as `termit-uv v0.8.2 (fa61c0a)`; the old binary is at
+`/root/termit-uv-081`. `termit-uv doctor` ended `ok` on all three, Hysteria moved to 2.14.1, and each
+reports `termit-uv v0.8.2 (fa61c0a)` to the server. `then5` exits at `104.28.222.16` (wireguard), `gn`
+at `104.28.250.39` (wireguard), and `then4` at `2a09:bac5:5061:2969::420:2a` (usque, UDP through warp)
+on `usque 5.0.0`, both usque units active and `RuntimeMaxUSec=6h` kept.
+
+**Finding on `then4`.** Its sidecar was still running `usque 4.2.1`, and the first installer run
+stopped at `usque-binary` with `write /usr/lib/termit/bin/usque: text file busy`: the step replaces
+the executing binary in place, which Linux refuses. The node stayed on `v0.8.2` and kept serving;
+stopping `termit-usque` and `termit-usque-relay` and re-running the installer converged it to `5.0.0`
+and brought both units back. The step should replace the binary by atomic rename, or stop the sidecar
+before writing, in the next release.
+
+Four more nodes in the registry are other people's machines; this workstation holds no key for them, so
+they stay on `0.8.1` until their owners update, and the server keeps them `active` with `check_ok`.
+
 ### 5.3 Parked
 
 Understood, wanted, and out of every release's scope: each is waiting for a user or for something outside
