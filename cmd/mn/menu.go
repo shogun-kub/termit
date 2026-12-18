@@ -285,6 +285,7 @@ func (m *menu) entries() []menuEntry {
 				{labelKey: i18n.MnEntryUpdateLabel, hintKey: i18n.MnEntryUpdateHint, plan: m.planUpdate, local: true},
 				{labelKey: i18n.MnEntryBackupLabel, hintKey: i18n.MnEntryBackupHint, plan: fixedMn("backup"), local: true},
 				{labelKey: i18n.MnEntryRestoreLabel, hintKey: i18n.MnEntryRestoreHint, plan: m.planRestore, local: true},
+				{labelKey: i18n.MnEntryUninstallLabel, hintKey: i18n.MnEntryUninstallHint, plan: m.planUninstall, local: true},
 				// A handoff prints a credential once and leaves the node unable to sync until it is installed,
 				// which is the same shape as rotating the admin token — the two sit together for that reason.
 				{labelKey: i18n.MnNodesHandoffLabel, hintKey: i18n.MnNodesHandoffHint, plan: m.planHandoff},
@@ -564,6 +565,24 @@ func (m *menu) planRestore(ui *termui.UI) ([][]string, error) {
 	}
 	// --force because the point of a restore is to replace what is there.
 	return [][]string{{"restore", "--from", archive, "--force"}}, nil
+}
+
+// planUninstall removes the server but leaves a co-located node alone. It asks two questions because
+// the second removes the master key, database and certificates and cannot be undone.
+func (m *menu) planUninstall(ui *termui.UI) ([][]string, error) {
+	tr := m.translator()
+	sure, err := ui.Confirm(tr.T(i18n.MnPromptUninstall), false)
+	if err != nil || !sure {
+		return nil, err
+	}
+	purge, err := ui.Confirm(tr.T(i18n.MnPromptPurge), false)
+	if err != nil {
+		return nil, err
+	}
+	if purge {
+		return [][]string{{"uninstall", "--purge"}}, nil
+	}
+	return [][]string{{"uninstall"}}, nil
 }
 
 // planUpdate asks before replacing the server's own binary and restarting it. The command publishes what

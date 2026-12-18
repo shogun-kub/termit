@@ -62,7 +62,8 @@ func newMNFixture(t *testing.T, table bool) *mnFixture {
 	}
 	exec := &mnExecutor{table: table}
 	out, errBuf := &bytes.Buffer{}, &bytes.Buffer{}
-	h := &mnHarden{exec: exec, now: func() time.Time { return time.Date(2026, 11, 15, 12, 0, 0, 0, time.UTC) }, root: func() bool { return true }}
+	h := &mnHarden{exec: exec, now: func() time.Time { return time.Date(2026, 11, 15, 12, 0, 0, 0, time.UTC) }, root: func() bool { return true },
+		colocated: func() bool { return false }}
 	env := h.env(out, errBuf)
 	env.ConfigPath = path
 	return &mnFixture{exec: exec, env: env, cfg: path, out: out, err: errBuf}
@@ -177,12 +178,55 @@ func TestMNGuardIsOffByDefault(t *testing.T) {
 // TestMNTableIsTheServerTable: the table the commands touch is the server's, not the node's.
 func TestMNTableIsTheServerTable(t *testing.T) {
 	t.Parallel()
-	h := &mnHarden{}
+	h := &mnHarden{colocated: func() bool { return false }}
 	name, ports := h.Table()
 	if name != firewall.ServerTable {
 		t.Errorf("table = %q, want %q", name, firewall.ServerTable)
 	}
 	if len(ports) != 3 {
 		t.Errorf("ports = %v, want 3 entries", ports)
+	}
+}
+
+// TestMNFirewallRefusesOnACombinedHost: inet termit_uv is the only owner of the input hook when a
+// node shares the machine, so `termit-mn firewall on` refuses before touching nft and names the
+// command that owns it.
+func TestMNFirewallRefusesOnACombinedHost(t *testing.T) {
+	t.Parallel()
+	f := newMNFixture(t, false)
+	combined := &mnHarden{colocated: func() bool { return true }}
+	f.env.RefuseFirewallOn = combined.refuseFirewallOn
+	if got := f.run("firewall", "on"); got != exitFailure {
+		t.Fatalf("firewall on = %d, want failure: %s", got, f.err.String())
+	}
+	if !strings.Contains(f.err.String(), "termit-uv firewall on") {
+		t.Errorf("refusal = %q, want it to point at termit-uv firewall on", f.err.String())
+	}
+	for _, cmd := range f.exec.cmds {
+		if strings.Contains(cmd, "-f -") {
+			t.Errorf("a table was applied on a combined host: %v", f.exec.cmds)
+		}
+	}
+}
+
+// TestMNSharedTableOnACombinedHost: the server's guard and bans commands target the node's table
+// while the firewall commands keep their own name and are refused by the rule above.
+func TestMNSharedTableOnACombinedHost(t *testing.T) {
+	t.Parallel()
+	combined := &mnHarden{colocated: func() bool { return true }}
+	if table, ports := combined.SharedTable(); table != firewall.NodeTable || len(ports) != 3 {
+		t.Errorf("SharedTable = %q %v, want the node's table and ports", table, ports)
+	}
+	if table, _ := combined.Table(); table != firewall.ServerTable {
+		t.Errorf("Table = %q, want the server's own name for firewall commands", table)
+	}
+	f := newMNFixture(t, false)
+	cfgPath := f.cfg
+	component, err := combined.Open(cfgPath)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	if len(component.SharedBans) != 1 {
+		t.Errorf("SharedBans = %v, want the node's bans record", component.SharedBans)
 	}
 }

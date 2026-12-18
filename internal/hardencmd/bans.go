@@ -256,7 +256,7 @@ func loadBansComponent(env *Env, flagValue string) (*Component, *firewall.Bans, 
 // applyBanNow updates the kernel right away, so a command takes effect without waiting for the guard's
 // next pass. With no table applied there is nothing to update, and the record is what matters.
 func applyBanNow(env *Env, ip string, ttl time.Duration) {
-	tableName, _ := env.table()
+	tableName, _ := env.sharedTable()
 	ctx := context.Background()
 	present, err := env.applier().Present(ctx, tableName)
 	if err != nil || !present {
@@ -270,7 +270,7 @@ func applyBanNow(env *Env, ip string, ttl time.Duration) {
 // removeBanNow takes the address out of the kernel's sets, if it was ever there. The scan sets go with
 // it: the meter remembers for minutes, and an unban that the next cycle undoes is not an unban.
 func removeBanNow(env *Env, ip string) {
-	tableName, _ := env.table()
+	tableName, _ := env.sharedTable()
 	ctx := context.Background()
 	present, err := env.applier().Present(ctx, tableName)
 	if err != nil || !present {

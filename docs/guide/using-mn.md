@@ -27,14 +27,21 @@ wget -q https://github.com/shogun-kub/termit/releases/latest/download/mn.sh
 sh mn.sh --domain mn.example.com --email you@example.com --admin-token-out /etc/termit/mn/admin.token
 ```
 
+For a two- or three-person mesh, this server and one node can share one machine and one address under
+two DNS names. Either install order works: `uv.sh` detects an installed server and moves it behind
+nginx, while `mn.sh` installed second detects the node and puts the server behind the node's nginx. Each
+role keeps its own certificate, webroot and decoy. The box needs 2 vCPU, 2 GB RAM and 10 GB disk and
+loses both roles when it fails; larger meshes keep a separate server or replica. See [A management
+server and a node on one address](../OPERATIONS.md).
+
 `--version vX.Y.Z` installs that release instead of the newest (`vX.Y.Z` is a release tag —
-`v0.7.0`, for example); `--base-url` points the script at a mirror, a `file://` URL or a local
+`v0.8.2`, for example); `--base-url` points the script at a mirror, a `file://` URL or a local
 directory (where `--version` is required, because a mirror cannot answer "newest"). Re-running the
 script is the upgrade, and it needs no flags: the domain is read from the installed configuration,
 the newest release is resolved again, and the service is restarted. `--mode` is passed through to
 `init`:
 
-| Mode | What happens when a node enrols |
+| Mode | What happens when a node enrolls |
 |---|---|
 | `invite` | the invite code is enough |
 | `invite+approval` (default) | the node waits as `pending` until you run `termit-mn uv approve` |
@@ -246,7 +253,7 @@ What the states mean:
 | `active` | checked and working | — |
 | `unavailable` | a check ran and genuinely failed (certificate, decoy, tunnel) | passing checks |
 | `blocked` | the configured number of failed checks in a row (`policy.block_after_failed_cycles`, default 2), or an operator decision | `termit-mn uv unblock`, or the node asking with `termit-uv unblock` |
-| `removed` | out of the mesh; credentials stop working | re-enrolment (new record) |
+| `removed` | out of the mesh; credentials stop working | re-enrollment (new record) |
 
 The state machine only moves on a verdict. A check that could not run — prober down, DNS broken on
 the server, timeout — is `unknown` and changes nothing. That is why a node can look stale in
@@ -341,7 +348,25 @@ termit-mn restore --from /root/mn-backup.tar.gz --force  # server stopped first
 
 Restore is an offline operation: stop `termit-mn`, restore, start it. A restored database is only
 useful with the same master key — if you have the database but not the key, the nodes will have to
-re-enrol.
+re-enroll.
+
+On a combined host the node has its own snapshot in [the runbook](../RUNBOOK.md) §10.2; keep both
+archives, and never put the master key in the node's.
+
+## Uninstall
+
+```bash
+termit-mn uninstall --dry-run     # what would be removed
+termit-mn uninstall               # units, termit-mn.conf and any old inet termit_mn table; keeps config and state
+termit-mn uninstall --purge       # also config, master key, database, certificates and service user
+```
+
+`termit-mn uninstall` leaves the probe worker in `/usr/local/lib/termit` and installed packages in
+place; remove the worker by hand if the server will not return. Without `--purge`, the configuration,
+database, certificates, ACME webroot and service user stay, so a reinstall or restore keeps the
+server's identity; `--purge` removes them as well. On a combined host the node, its `termit.conf` and
+nginx keep serving, and the stock nginx vhost returns only when no Termit vhost remains. `--purge`
+cannot be undone: back up the registry and master key first.
 
 ## A second server
 
@@ -413,6 +438,7 @@ journalctl -u termit-mn -f
 | `termit-mn admin rotate` | replace the admin token you authenticated with; `--token-out FILE` writes it |
 | `termit-mn status` | server, nodes and schedule |
 | `termit-mn backup`, `termit-mn restore` | snapshot and restore |
+| `termit-mn uninstall` | remove the server's units, nginx vhost and old firewall table; `--purge` also removes configuration, database, certificates, ACME webroot and user; `--dry-run` reports only |
 | `termit-mn update` | install the newest published release; `--check` (the default) reports, `--apply` replaces the binary and restarts the unit |
 | `termit-mn firewall` | the server's own table: `status`, `on`, `off`, `confirm`, `refresh`, `restore` |
 | `termit-mn bans`, `termit-mn guard` | the ban engine on the server |

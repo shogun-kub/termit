@@ -97,7 +97,7 @@ meant to be imported by another module.
 
 ### 4.1 This development host
 
-Portable **Go 1.27.4** under `.spike-out/tools/go` (gitignored, not on `PATH`). Start every shell with:
+Portable **Go 1.27.5** under `.spike-out/tools/go` (gitignored, not on `PATH`). Start every shell with:
 
 ```powershell
 $env:Path = "$(Get-Location)\.spike-out\tools\go\bin;" + $env:Path
@@ -232,6 +232,12 @@ reviewable. Decided already — do not revisit without a strong reason:
 - **Config** (M1.1): `gopkg.in/yaml.v3`, because the loader needs strict unknown-field rejection and
   the owner edits the file by hand. Rejected: JSON (no comments) and a hand-written YAML subset.
 
+**Before every release, check every dependency for a newer release and discuss any bump with the
+owner.** That includes the Go toolchain and modules (`go list -m -u all`), the pinned binaries (Xray,
+Hysteria, usque) and Cloudflare WARP's package. A bump to a higher version is a decision taken before
+the release, not a surprise inside it; and when a dependency was bumped more than once between
+releases, the changelog names only the version that ships.
+
 ## 9. Branches and releases
 
 `main` is what a participant installs; nothing else is. The process exists so the tree behind a tag
@@ -248,6 +254,11 @@ has already passed CI and the lab.
 - **The version is written in four places and they must agree**: the branch name, the tag,
   `deploy/release --version` and the changelog heading. There is no version file to edit.
 - **`push --force` is forbidden on `main` and `dev`.** Do not amend someone else's commit.
+- **Align the documentation with the release number before the actual release.** The README status and
+  planned sections in both languages, the changelog heading and any guide or reference that names the
+  current release name the version being released — not the previous one — before tagging. A `p<n>`
+  build may leave the previous release standing; a final release may not. `docs/RELEASE.md` §6 steps
+  3 and 9 check this.
 - **A final release carries no documentation its own publication falsifies.** The tree behind a
   `v<version>` tag is immutable and is what a participant reads, so before that tag sweep for claims
   that stop being true the moment it lands: "stays a pre-release until …", "the pass is

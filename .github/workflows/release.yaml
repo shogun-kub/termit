@@ -172,11 +172,10 @@ jobs:
           files: dist/${{ github.ref_name }}/*
           fail_on_unmatched_files: true
           draft: false
-          # A release stays a pre-release until that release's own production pass is recorded: the
-          # M4.3 pass was for 0.2.1, and the one outstanding for the current line is the M5 rollout
-          # (docs/IMPLEMENTATION_PLAN.md M5.8). Flipping this to false is a deliberate, recorded act,
-          # not a side effect of tagging — which is also why a `v<version>p<n>` tag published here is a
-          # pre-release of the next line and never becomes a release.
+          # Every release is published with the pre-release flag set. Removing it is a separate
+          # decision taken afterwards; a pre-release may be retained, and a published release is
+          # never retagged, rewritten or deleted, even if it contains critical bugs (docs/RELEASE.md
+          # 3). A `v<version>p<n>` build published here stays a pre-release of the next line.
           prerelease: true
           # The body counts back to the last released version (see "the last release the notes count
           # back to"), because the versions between it and this one were handed out as pre-releases

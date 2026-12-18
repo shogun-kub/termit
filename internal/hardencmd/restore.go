@@ -30,6 +30,12 @@ unit runs; running it by hand is the way to check what a reboot would do.`)
 		fmt.Fprintf(env.Stderr, "%s firewall restore: %v\n", name, err)
 		return ExitFailure
 	}
+	if env.RefuseFirewallOn != nil {
+		if reason := env.RefuseFirewallOn(); reason != "" {
+			fmt.Fprintf(env.Stderr, "%s firewall restore: %s; nothing restored\n", name, reason)
+			return ExitOK
+		}
+	}
 	applied, err := firewall.LoadApplied(component.Paths.Firewall)
 	if err != nil {
 		fmt.Fprintf(env.Stderr, "%s firewall restore: %v\n", name, err)

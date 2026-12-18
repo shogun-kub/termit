@@ -14,6 +14,7 @@ import (
 
 	"github.com/shogun-kub/termit/internal/uv/service"
 
+	"github.com/shogun-kub/termit/internal/colocated"
 	"github.com/shogun-kub/termit/internal/firewall"
 	"github.com/shogun-kub/termit/internal/uv/config"
 	"github.com/shogun-kub/termit/internal/uv/state"
@@ -235,6 +236,14 @@ func Uninstall(ctx context.Context, opts UninstallOptions) (*UninstallReport, er
 // restoreStockSite puts the distribution's default vhost back under sites-enabled, but only if the
 // web step moved it and nothing has taken its place.
 func (r *UninstallReport) restoreStockSite(cfg *config.Config, dryRun bool) {
+	// A co-located management server has its own vhost beside the node's. The distribution's welcome
+	// page stays parked while any Termit vhost remains, so removing the node does not briefly expose
+	// the stock site on a port the server still serves.
+	other := filepath.Join(filepath.Dir(cfg.Paths.SitesEnabled), filepath.Base(colocated.MNNginxEnabled))
+	if _, err := os.Lstat(other); err == nil {
+		r.Kept = append(r.Kept, "the stock nginx vhost stays parked because another Termit vhost remains at "+other)
+		return
+	}
 	parked := filepath.Join(filepath.Dir(cfg.Paths.NginxSite), stockSite+disabledBy)
 	if _, err := os.Lstat(parked); err != nil {
 		return

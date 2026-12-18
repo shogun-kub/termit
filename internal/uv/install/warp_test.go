@@ -205,15 +205,16 @@ func TestWarpStepRegistersTheWireGuardIdentityOnce(t *testing.T) {
 	if calls != 1 {
 		t.Errorf("the second run registered again (%d calls)", calls)
 	}
-	if !strings.Contains(second.Steps()[4].Name(), "warp") {
-		t.Fatal("the pipeline moved; this test assumed warp is the fifth step")
+	if !strings.Contains(second.Steps()[5].Name(), "warp") {
+		t.Fatal("the pipeline moved; this test assumed warp is the sixth step (after co-location)")
 	}
 }
 
-// Switching the transport rewrites the document in both directions, and neither direction loses the
+// Switching the transport rewrites the document in every direction, and no direction loses the
 // identity: it is what the node would need to switch back, and a device on Cloudflare's side is not
-// something an installer should throw away.
-func TestWarpTransportSwitchGeneratesBothDocuments(t *testing.T) {
+// something an installer should throw away. All three transports matter because any of them is the
+// fallback for the other two when Cloudflare blocks one path.
+func TestWarpTransportSwitchGeneratesEveryTransportDocument(t *testing.T) {
 	t.Parallel()
 	cfg := warpConfig(t, config.WarpAll)
 	cfg.Warp.Transport = config.WarpTransportWireGuard
@@ -249,8 +250,24 @@ func TestWarpTransportSwitchGeneratesBothDocuments(t *testing.T) {
 	if got := ruleSummary(t, cfg); !strings.Contains(got, "udp->direct") || !strings.Contains(got, "tcp->warp-egress") {
 		t.Errorf("the proxy document routes %q, want the split that keeps UDP working", got)
 	}
+
+	// Now the MASQUE sidecar: its SOCKS listener carries UDP, so the split must disappear again.
+	cfg.Warp.Transport = config.WarpTransportUsque
+	third, err := New(Options{Config: cfg, Exec: exec, WarpHost: supportedHost(t), Registrar: wireguardRegistrar(t, &calls)})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	if report, err := third.Run(ctx, RunOptions{Command: "init", Only: []string{"xray-config"}}); err != nil {
+		t.Fatalf("usque run: %v\n%+v", err, report)
+	}
+	if got := outboundProtocols(t, cfg); got["warp"] != "socks" {
+		t.Fatalf("the usque document has %v, want a socks warp outbound", got)
+	}
+	if got := ruleSummary(t, cfg); !strings.Contains(got, "tcp,udp->warp-egress") || strings.Contains(got, "udp->direct") {
+		t.Errorf("the usque document routes %q, want both protocols through the balancer", got)
+	}
 	if _, err := warp.LoadIdentity(cfg.Paths.WarpIdentityPath()); err != nil {
-		t.Errorf("the identity did not survive the switch back: %v", err)
+		t.Errorf("the identity did not survive the switch to the sidecar: %v", err)
 	}
 }
 

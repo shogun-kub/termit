@@ -33,20 +33,22 @@ and the changelog section of `0.3.2` supplies its notes.
 ## 3. Final release
 
 Merge `release/<version>` into `dev` and into `main`, delete the branch, then create an annotated tag
-`v<version>` on `main`. Pushing the tag runs the final build and publishes the GitHub Release. The
-release stays marked pre-release until that release's own production pass is recorded in
-`docs/IMPLEMENTATION_PLAN.md` (§3.3.1 for `0.2.1`, §3.4.11 for `0.3.2`); flipping the flag is a
-deliberate, recorded act.
+`v<version>` on `main`. Pushing the tag runs the final build and publishes the GitHub Release with the
+`prerelease` flag set. Removing that flag is a separate decision taken afterwards; it is never a side
+effect of tagging, and the flag may be retained — a release does not have to be promoted. When the flag
+is removed, set `make_latest: "true"` in the same edit. The production pass is recorded in
+`docs/IMPLEMENTATION_PLAN.md` (§3.3.1 for `0.2.1`, §3.4.11 for `0.3.2`).
 
 **Flipping `prerelease` does not move the "latest" pointer.** A release published as a pre-release keeps
 `make_latest` on the previous one, so `releases/latest` — and therefore `uv.sh` and `mn.sh` without
-`--version` — go on offering the old build. Patch the release with `make_latest: "true"` after the flip;
-the API answers immediately and the `github.com/.../releases/latest` redirect lags minutes behind it while
-its cache expires.
+`--version` — go on offering the old build. Patch the release with `make_latest: "true"` when you remove
+the flag; the API answers immediately and the `github.com/.../releases/latest` redirect lags minutes
+behind it while its cache expires.
 
-**A tag points at a commit that has already been tested.** Retagging is allowed only while the release is
-unpublished; `v0.1.0` is published and stays where it is. Never retag a released commit — a version that
-means two different trees is worse than a wrong one.
+**A tag points at a commit that has already been tested.** Retagging is allowed only for a release that
+has not been published yet; `v0.1.0` is published and stays where it is. Once a release is published it
+is never retagged, rewritten or deleted — not even when it contains critical bugs. A bug is fixed by a
+new, higher version; a version that means two different trees is worse than a wrong one.
 
 ## 4. The release body
 
@@ -70,6 +72,10 @@ says `unreleased` and a placeholder date.
   see it — and `deploy/release` refuses that version while it is there. **Before every release: update
   the module, delete the entry.** Moving the deadline is a deliberate act with a reason in the commit,
   not a way to silence the reminder.
+- **Check the dependencies for newer releases.** Before every release, check the Go toolchain and
+  modules (`go list -m -u all`), the pinned Xray, Hysteria and usque releases, and Cloudflare WARP's
+  package against upstream. Discuss any bump to a higher version with the owner before cutting the
+  release; whether to take it is a decision, not a background update.
 
 ## 6. Checklist before a release
 
@@ -78,7 +84,9 @@ to be run, not remembered.
 
 **1. Freeze the scope.** `git log --oneline v<last>..dev` and make every commit appear in this release's
 section of `CHANGELOG.md` — and in `CHANGELOG.ru.md`, same facts, same order. The tool refuses a missing
-section, a section that still says `unreleased`, and a placeholder date.
+section, a section that still says `unreleased`, and a placeholder date. Where a dependency was bumped
+more than once since the last release, name only the version that ships, not an intermediate pin that
+never reached a release.
 
 **2. Document what changed, in every place it shows.** A feature is not done until its surface is written
 down; the surface is wider than the command:
@@ -100,8 +108,10 @@ anyone reads: they name the newest release, list what works, and say what does n
 both end to end against the release — the status line names this version and nothing later, every feature
 claimed is in this release and not the next one, no claim is unverified (a pass that was never recorded
 does not count), the quick-start commands run as written, "what is planned" is still planned and not
-described as shipped, and the two languages say the same thing. A release left the README naming a version two releases back: it is a
-five-minute read and the only document a stranger judges us by.
+described as shipped, and the two languages say the same thing. Align every guide or reference that
+names the current release to this version before the actual release, not after publication. A release
+left the README naming a version two releases back: it is a five-minute read and the only document a
+stranger judges us by.
 
 **4. Grep for the truth you just invalidated.** For every rename, removal or reversed decision, search the
 tree, not the diff: `rg 'warp\.family|status and doctor|§1[01]\.' docs README* AGENTS.md`. Every hit is
@@ -129,18 +139,20 @@ network half of `internal/uv/install` is not released on the lab's word: install
 production nodes, read `warp status`, the tunnel's exit and what a client actually sees, and record the
 pass. §5 above says what counts as recorded.
 
-**9. Make the versions agree.** Branch name, tag, `deploy/release --version` and the changelog heading are
-one version; `p<n>` continues from the existing tags, never resets; `--notes --since <last release>`
-prints every section since the last release, because the pre-releases in between were skipped by whoever
-installs this one. Print the notes and read them before publishing.
+**9. Make the versions and documentation agree.** Branch name, tag, `deploy/release --version`, the
+changelog heading and every document naming the current release are one version; `p<n>` continues from
+the existing tags, never resets; `--notes --since <last release>` prints every section since the last
+release, because the pre-releases in between were skipped by whoever installs this one. Print the notes
+and read them before publishing.
 
 **10. Run the gate deliberately.** `go run ./deploy/vulngate ./cmd/... ./internal/...`, then
 `go run ./deploy/release --version v<version> --notes`. It refuses while an accepted advisory names this
 version; clear it by moving the dependency, or move `must_be_gone_by` in a commit that says why.
 
-**11. Publish, then move the pointer.** Tag `main`, publish, and check the release body. When the
-production pass exists, flip `prerelease` **and** set `make_latest` — a flipped pre-release otherwise
-leaves `releases/latest`, and therefore `uv.sh` and `mn.sh` without `--version`, on the previous build.
+**11. Publish, then decide on promotion.** Tag `main`; the tag publishes the GitHub Release with the
+`prerelease` flag set. Removing the flag and setting `make_latest` is a separate decision taken
+afterwards, never part of the tag, and the flag may be retained. A published release is never deleted,
+retagged or rewritten, even if it contains critical bugs — ship a new version.
 
 **12. Leave nothing behind.** No `<binary>.prev` on a machine you return to service, no lab host on a dev
 build, no secret or address in a document, `go run ./deploy/clean` after the push, and the next release's

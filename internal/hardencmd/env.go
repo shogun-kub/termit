@@ -64,6 +64,10 @@ type Target interface {
 type Component struct {
 	Security *harden.Config
 	Paths    Paths
+	// SharedBans are the other role's bans.json files when both roles share one table. The guard
+	// reconciles the union of these records and its own, so neither process removes the other's
+	// kernel elements; it never writes these files.
+	SharedBans []string
 	// ConfigPath is the file that was opened; a generated unit needs it in its ExecStart.
 	ConfigPath string
 	// UnitDir is where this component's units are written; empty for one whose units come from a
@@ -102,6 +106,10 @@ type Env struct {
 	Root func() bool
 	// Self is the path the generated units run; only a component that writes units needs it.
 	Self func() (string, error)
+	// RefuseFirewallOn returns a non-empty refusal when this component must not own the host input
+	// hook (the management server on a host that also runs a node). It is consulted before nft is
+	// touched.
+	RefuseFirewallOn func() string
 	// NewFlags builds a command's flag set, so each binary keeps its own prelude (a verbosity flag,
 	// its usage layout) without the commands knowing about either.
 	NewFlags func(name, summary string) *flag.FlagSet
@@ -109,6 +117,15 @@ type Env struct {
 
 // table is the component's table name and ports.
 func (e *Env) table() (string, []int) { return e.Target.Table() }
+
+// sharedTable is the table bans and the guard write to. On a combined host both guards share the
+// node's table; a component that does not implement SharedTable keeps its own.
+func (e *Env) sharedTable() (string, []int) {
+	if shared, ok := e.Target.(interface{ SharedTable() (string, []int) }); ok {
+		return shared.SharedTable()
+	}
+	return e.table()
+}
 
 // applier wires the firewall package to this host's executor.
 func (e *Env) applier() firewall.Applier { return firewall.Applier{Runner: nftRunner{exec: e.Exec}} }

@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/shogun-kub/termit/internal/colocated"
 	"github.com/shogun-kub/termit/internal/i18n"
 	"github.com/shogun-kub/termit/internal/mn/config"
 )
@@ -488,5 +489,44 @@ func TestTheVantageIsValidated(t *testing.T) {
 				t.Fatalf("Validate = %v, want it to mention %q", err, test.want)
 			}
 		})
+	}
+}
+
+func TestBehindNginxDefaultsToLoopbackAndItsOwnWebroot(t *testing.T) {
+	t.Parallel()
+	cfg, err := config.Parse(strings.NewReader("domain: mn.example.com\nbehind_nginx: true\n"))
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	if !cfg.BehindNginx {
+		t.Error("behind_nginx was not read")
+	}
+	if cfg.Listen != colocated.DefaultMNListen {
+		t.Errorf("listen = %q, want %q", cfg.Listen, colocated.DefaultMNListen)
+	}
+	if cfg.ACME.ChallengeWebroot != colocated.MNWebroot {
+		t.Errorf("challenge_webroot = %q, want %q", cfg.ACME.ChallengeWebroot, colocated.MNWebroot)
+	}
+}
+
+func TestBehindNginxRefusesAPublicListenAddress(t *testing.T) {
+	t.Parallel()
+	cfg, err := config.Parse(strings.NewReader("domain: mn.example.com\nbehind_nginx: true\nlisten: :443\n"))
+	if err == nil || !strings.Contains(err.Error(), "loopback") {
+		t.Fatalf("Parse = %v, want a loopback refusal", err)
+	}
+	if cfg != nil {
+		t.Errorf("a refused config was returned: %+v", cfg)
+	}
+}
+
+func TestBehindNginxRefusesARelativeWebroot(t *testing.T) {
+	t.Parallel()
+	cfg := config.Default()
+	cfg.Domain = "mn.example.com"
+	cfg.BehindNginx = true
+	cfg.ACME.ChallengeWebroot = "acme"
+	if err := cfg.Validate(); err == nil || !strings.Contains(err.Error(), "challenge_webroot") {
+		t.Fatalf("Validate = %v, want a challenge_webroot refusal", err)
 	}
 }

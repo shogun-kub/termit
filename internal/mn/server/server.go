@@ -13,6 +13,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"strings"
 	"sync"
 	"time"
@@ -88,6 +89,10 @@ type Options struct {
 	// bans long before the budget is spent, and a flood cannot grow the file without bound.
 	FailureLines  int
 	FailureWindow time.Duration
+	// TrustLoopbackHeaders takes the client address from X-Real-IP when the peer is loopback. It is
+	// set for a server behind nginx on the same host: nginx overwrites that header with
+	// $remote_addr, so a public client cannot spoof it, and a public listener never sees loopback.
+	TrustLoopbackHeaders bool
 }
 
 // Handler is the router plus its state.
@@ -188,6 +193,7 @@ func New(opts Options) (*Handler, error) {
 // ServeHTTP makes Handler an http.Handler. Every answer passes the refusal recorder, which is what gives
 // the ban engine on this host the same input a node's guard gets from nginx.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	r = h.trustedRequest(r)
 	if h.failures == nil {
 		h.mux.ServeHTTP(w, r)
 		return
@@ -195,6 +201,35 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	recorder := &statusRecorder{ResponseWriter: w}
 	h.mux.ServeHTTP(recorder, r)
 	h.failures.record(r, recorder)
+}
+
+// trustedRequest takes the public client from X-Real-IP only when the server is configured behind
+// nginx and the peer is loopback. Every other connection keeps the kernel's peer address.
+func (h *Handler) trustedRequest(r *http.Request) *http.Request {
+	if !h.opts.TrustLoopbackHeaders || !isLoopback(r.RemoteAddr) {
+		return r
+	}
+	return withLoopbackClientIP(r)
+}
+
+// withLoopbackClientIP copies a request whose loopback peer is nginx and takes the public client
+// from X-Real-IP. nginx's proxy_set_header replaces any value the client sent, so the header is
+// trustworthy only when the peer is loopback and the vhost wrote it.
+func withLoopbackClientIP(r *http.Request) *http.Request {
+	raw := strings.TrimSpace(r.Header.Get("X-Real-IP"))
+	if raw == "" {
+		return r
+	}
+	addr, err := netip.ParseAddr(raw)
+	if err != nil {
+		return r
+	}
+	if addr.Is4In6() {
+		addr = addr.Unmap()
+	}
+	clone := r.Clone(r.Context())
+	clone.RemoteAddr = net.JoinHostPort(addr.String(), "0")
+	return clone
 }
 
 func (h *Handler) health(w http.ResponseWriter, r *http.Request) {

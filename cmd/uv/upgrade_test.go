@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -194,5 +195,50 @@ func TestConvergeRunsInitOnTheNamedConfiguration(t *testing.T) {
 	}
 	if plain := convergeArgs(""); strings.Join(plain, " ") != "init" {
 		t.Errorf("converge args without a path = %v", plain)
+	}
+}
+
+// The post-converge sync uses the freshly installed binary and the same configuration path.
+func TestUpgradeSyncsWithTheNewBinary(t *testing.T) {
+	t.Parallel()
+	app, stdout, stderr := newTestApp(t)
+	var gotExe string
+	var gotArgs []string
+	app.syncFn = func(_ context.Context, exe string, args []string) error {
+		gotExe, gotArgs = exe, args
+		return nil
+	}
+	app.syncAfterUpgrade(context.Background(), "/usr/bin/termit-uv", "/etc/termit/uv/config.yaml")
+	if gotExe != "/usr/bin/termit-uv" {
+		t.Errorf("sync ran %q, want the freshly installed binary", gotExe)
+	}
+	if strings.Join(gotArgs, " ") != "sync --config /etc/termit/uv/config.yaml" {
+		t.Errorf("sync args = %v", gotArgs)
+	}
+	if !strings.Contains(stdout.String(), "travels with a sync") {
+		t.Errorf("stdout = %q, want the sync notice", stdout.String())
+	}
+	if stderr.Len() != 0 {
+		t.Errorf("a successful sync wrote to stderr: %q", stderr.String())
+	}
+	if plain := strings.Join(syncArgs(""), " "); plain != "sync" {
+		t.Errorf("sync args without a path = %q", plain)
+	}
+}
+
+// A failed sync is a warning, not a failed upgrade: the new binary already converged and serves.
+func TestUpgradeSyncFailureLeavesTheReleaseInPlace(t *testing.T) {
+	t.Parallel()
+	app, stdout, stderr := newTestApp(t)
+	app.syncFn = func(context.Context, string, []string) error {
+		return errors.New("dial tcp: server unreachable")
+	}
+	app.syncAfterUpgrade(context.Background(), "/usr/bin/termit-uv", "/etc/termit/uv/config.yaml")
+	if !strings.Contains(stdout.String(), "travels with a sync") {
+		t.Errorf("stdout = %q, want the sync notice", stdout.String())
+	}
+	if !strings.Contains(stderr.String(), "server unreachable") ||
+		!strings.Contains(stderr.String(), "run `termit-uv sync` yourself") {
+		t.Errorf("stderr = %q, want the failed sync and the way out", stderr.String())
 	}
 }

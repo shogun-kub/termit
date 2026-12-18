@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/shogun-kub/termit/internal/colocated"
 	"github.com/shogun-kub/termit/internal/uv/service"
 	"github.com/shogun-kub/termit/internal/uv/state"
 	"github.com/shogun-kub/termit/internal/uv/xray"
@@ -83,6 +84,11 @@ func (s *unitsStep) unitFiles() (map[string][]byte, error) {
 	// server's log — the 4xx signal is the whole point of it.
 	if s.e.cfg.Security.Guard.Enabled {
 		readable := []string{s.e.cfg.Paths.ConfigDir, filepath.Dir(s.e.cfg.Paths.AccessLog)}
+		if colocated.MNInstalled() {
+			// The guards share inet termit_uv on a combined host: the node guard reconciles the
+			// union of both records, so it has to read the management server's bans file.
+			readable = append(readable, filepath.Dir(colocated.MNBansPath))
+		}
 		guardUnit, err := service.Guard(binary, s.e.configPath, s.e.cfg.Paths.StateDir, readable...)
 		if err != nil {
 			return nil, err

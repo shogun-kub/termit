@@ -25,6 +25,7 @@ import (
 
 	"github.com/shogun-kub/termit/internal/acme"
 	"github.com/shogun-kub/termit/internal/atomicfile"
+	"github.com/shogun-kub/termit/internal/colocated"
 	"github.com/shogun-kub/termit/internal/decoy"
 	"github.com/shogun-kub/termit/internal/harden"
 	"github.com/shogun-kub/termit/internal/i18n"
@@ -65,6 +66,10 @@ type Config struct {
 	// is read by scripts and quoted in bug reports.
 	Locale string `yaml:"locale"`
 	Listen string `yaml:"listen"`
+	// BehindNginx is co-located mode: nginx owns :80/:443 and this server speaks plain HTTP on a
+	// loopback address behind it (docs/QUESTIONS.md §0d). It is set when the second of the two roles
+	// is installed on one machine and persists in the file, so a restart keeps the topology.
+	BehindNginx bool `yaml:"behind_nginx,omitempty"`
 	// APIPrefix is the path the node API is served under. It is random on a fresh install so a
 	// scanner cannot find the API by trying the usual names; the node learns it as part of its MN URL.
 	APIPrefix     string `yaml:"api_prefix"`
@@ -323,10 +328,14 @@ type ACME struct {
 	Directory string `yaml:"directory"`
 	Email     string `yaml:"email"`
 	// ChallengeListen is where HTTP-01 challenges are answered while an order is in flight. The
-	// listener exists only for the duration of the order.
+	// listener exists only for the duration of the order. It is unused behind nginx: there the
+	// challenge is a file under ChallengeWebroot, served by nginx's single :80 listener.
 	ChallengeListen string `yaml:"challenge_listen"`
-	SkipTLSVerify   bool   `yaml:"skip_tls_verify,omitempty"`
-	RenewBeforeDays int    `yaml:"renew_before_days"`
+	// ChallengeWebroot is the directory nginx serves at /.well-known/acme-challenge/ for this
+	// server's name when BehindNginx is set. Empty defaults to colocated.MNWebroot.
+	ChallengeWebroot string `yaml:"challenge_webroot,omitempty"`
+	SkipTLSVerify    bool   `yaml:"skip_tls_verify,omitempty"`
+	RenewBeforeDays  int    `yaml:"renew_before_days"`
 }
 
 // Enrollment decides what happens to a node that registers.
@@ -487,9 +496,19 @@ func (c *Config) Validate() error {
 	}
 	if _, _, err := net.SplitHostPort(c.Listen); err != nil {
 		problems = append(problems, fmt.Errorf("listen %q is not host:port: %w", c.Listen, err))
+	} else if c.BehindNginx {
+		host, _, _ := net.SplitHostPort(c.Listen)
+		if ip := net.ParseIP(host); ip == nil || !ip.IsLoopback() {
+			problems = append(problems, fmt.Errorf("behind_nginx requires a loopback listen address such as %s, got %q",
+				colocated.DefaultMNListen, c.Listen))
+		}
 	}
 	if _, _, err := net.SplitHostPort(c.ACME.ChallengeListen); err != nil {
 		problems = append(problems, fmt.Errorf("acme.challenge_listen %q is not host:port: %w", c.ACME.ChallengeListen, err))
+	}
+	if c.BehindNginx && c.ACME.ChallengeWebroot != "" &&
+		!filepath.IsAbs(c.ACME.ChallengeWebroot) && !strings.HasPrefix(c.ACME.ChallengeWebroot, "/") {
+		problems = append(problems, fmt.Errorf("acme.challenge_webroot must be an absolute path, got %q", c.ACME.ChallengeWebroot))
 	}
 	if c.MinAgentVersion != "" && !version.Release.MatchString(c.MinAgentVersion) {
 		// A floor nobody can order against is worse than none: every node would read "cannot compare"
@@ -579,7 +598,11 @@ func (c *Config) Validate() error {
 func (c *Config) applyDefaults() {
 	c.Security.ApplyDefaults()
 	if c.Listen == "" {
-		c.Listen = ":443"
+		if c.BehindNginx {
+			c.Listen = colocated.DefaultMNListen
+		} else {
+			c.Listen = ":443"
+		}
 	}
 	if c.APIPrefix == "" {
 		c.APIPrefix = DefaultAPIPrefix
@@ -607,6 +630,9 @@ func (c *Config) applyDefaults() {
 	}
 	if c.ACME.ChallengeListen == "" {
 		c.ACME.ChallengeListen = ":80"
+	}
+	if c.BehindNginx && c.ACME.ChallengeWebroot == "" {
+		c.ACME.ChallengeWebroot = colocated.MNWebroot
 	}
 	if c.ACME.RenewBeforeDays == 0 {
 		c.ACME.RenewBeforeDays = int(acme.DefaultRenewBefore.Hours() / 24)

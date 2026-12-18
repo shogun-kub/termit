@@ -4,7 +4,7 @@
 
 The server and its nodes update separately: the server replaces its own binary, and a node installs the
 release its server reports. The server always goes first. A half-updated mesh keeps carrying traffic —
-`api_version` is 1 in 0.6.0 through 0.8.0.
+`api_version` is 1 in 0.6.0 through 0.8.2.
 
 `termit-mn update` and `termit-uv upgrade` arrived in 0.7.0, so a 0.6.0 install does not have them yet.
 Getting to 0.7.0 means running the installer scripts again, this time with `--version v0.7.0`. From
@@ -105,16 +105,19 @@ then every node:
 ```bash
 termit-uv sync            # learn the server's build
 termit-uv upgrade --check # what a run would install
-termit-uv upgrade         # download, verify, swap, converge
-termit-uv sync            # tell the server what the node now runs
+termit-uv upgrade         # download, verify, swap, converge, sync
 ```
 
-The `AGENT` column of `termit-mn uv list` takes the new build from the node's sync — that is why the block
-ends with one. `--apply` backs the registry up first, keeps the old binary at `/usr/bin/termit-mn.prev` and
+The `AGENT` column of `termit-mn uv list` takes the new build from the node's sync. `upgrade` runs that
+sync with the new binary right after the converge, so the column moves with the update; if the sync
+fails, the warning says so and the new release stays in place — run `termit-uv sync` when the server is
+back. `--apply` backs the registry up first, keeps the old binary at `/usr/bin/termit-mn.prev` and
 restores it if the restart fails; the archive is the way back if the new build migrated the database before
 it failed. `upgrade` does the same with `termit-uv.prev`, then lets the new binary run `init`, because the
-new release knows what it needs. A node on a pre-release build is refused on purpose: name the release
-(`termit-uv upgrade --to v0.8.0`) or run the script again — a node follows releases, never `p<n>` builds.
+new release knows what it needs. On a combined host the two roles still update independently:
+`termit-mn update` leaves the node alone, and `termit-uv upgrade` leaves the server alone. A node on a
+pre-release build is refused on purpose: name the release (`termit-uv upgrade --to v0.8.0`) or run the
+script again — a node follows releases, never `p<n>` builds.
 
 ## If it goes wrong
 

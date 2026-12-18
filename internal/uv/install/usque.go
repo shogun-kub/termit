@@ -19,9 +19,9 @@ import (
 
 const (
 	// usqueVersion is the pinned release of the MASQUE sidecar.
-	usqueVersion = "4.2.1"
+	usqueVersion = "5.0.0"
 	// usqueReleaseBase is the release directory. The tag has no path component, unlike Hysteria's
-	// "app/v2.14.0", so the base stops at "download" and archiveSource appends "/v<version>".
+	// "app/v2.14.1", so the base stops at "download" and archiveSource appends "/v<version>".
 	usqueReleaseBase = "https://github.com/Diniboy1123/usque/releases/download"
 )
 
@@ -29,8 +29,8 @@ const (
 // checksums.txt. A mirror cannot substitute a different archive because the digest is checked before
 // the binary is extracted, and the binary inside it is what the unit runs.
 var usqueAssets = map[string]archivePin{
-	"amd64": {Name: "usque_4.2.1_linux_amd64.zip", SHA256: "4117e20695078af9c11edecd1a826c009bbc7ea0b7f64458612b4198910bc313"},
-	"arm64": {Name: "usque_4.2.1_linux_arm64.zip", SHA256: "c88b061c2a567f30813d7505637d1fb6fe7ec5898b5b61fd05122409fa5ad925"},
+	"amd64": {Name: "usque_5.0.0_linux_amd64.zip", SHA256: "5a59df1db181e4bb3b8f362534c033d5a547477656c231b6bea906b01ce7be72"},
+	"arm64": {Name: "usque_5.0.0_linux_arm64.zip", SHA256: "8139041c0eaf372c2dd5408c3be0bfee56b736d50aba4d03ef1856b135783531"},
 }
 
 // usquePin is the archive and digest this architecture must install.
@@ -51,7 +51,19 @@ func (s *usqueBinaryStep) Check(context.Context) (CheckResult, error) {
 	if !s.e.cfg.Warp.UsesUsque() {
 		return CheckResult{Satisfied: true, Detail: "the MASQUE sidecar is not the transport"}, nil
 	}
-	info, err := os.Stat(s.e.cfg.Paths.UsqueBinary())
+	pin, err := usquePin(s.e.arch)
+	if err != nil {
+		return CheckResult{}, err
+	}
+	installed := s.e.cfg.Paths.UsqueBinary()
+	digest, err := fileSHA256(installed)
+	if err != nil {
+		return CheckResult{Detail: "the sidecar binary is missing"}, nil
+	}
+	if digest != pin.SHA256 {
+		return CheckResult{Detail: "the sidecar binary does not match the pinned digest"}, nil
+	}
+	info, err := os.Stat(installed)
 	if err != nil {
 		return CheckResult{Detail: "the sidecar binary is missing"}, nil
 	}

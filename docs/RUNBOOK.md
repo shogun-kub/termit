@@ -33,6 +33,9 @@ matches what you see.
 | subscription `404` | the token was rotated or mistyped | `termit-uv status` shows the current URL; `termit-mn sub rotate` issues a new one |
 | `termit-uv upgrade` → `the server has not reported its version yet` | the node has not synced since this build learned to remember it | `termit-uv sync`, then `termit-uv upgrade`; or name the release with `--to vX.Y.Z` |
 | `termit-uv upgrade` → `did not converge the node` | the new binary could not converge this host | the previous binary is back in place and nothing else changed; fix what the step printed, then run it again |
+| `termit-uv upgrade` → `the immediate sync failed` | the release is installed and converged, but the node could not sync | the node keeps serving the new release; run `termit-uv sync` when the server is reachable |
+| `termit-mn init` → `a leftover ... inet termit_mn table` | a standalone server's old table is still applied beside the node | remove it with `termit-mn firewall off` or `nft delete table inet termit_mn`, then run init again; on a combined host `inet termit_uv` is the single firewall owner |
+| `termit-mn firewall on` → `this host also runs a node` | the server refuses to own the input hook on a combined host | run `termit-uv firewall on`; the node's table covers both roles and both guards share its ban sets |
 | `termit-mn update --apply` → `the previous binary is back in place; restart the server to run it` | the new build did not survive the restart | `systemctl restart termit-mn`, read the journal, then `termit-mn status` |
 
 When nothing obvious is wrong, the order is `termit-uv doctor` on the node, `termit-mn uv show` on the
@@ -183,6 +186,7 @@ timer removes the table without needing SSH. If you are still in, `termit-uv fir
 §13.3 have the rules.
 
 ## 9. Upgrade
+
 Nodes and the server are separate binaries with separate records: upgrade the server first, then the
 nodes. Within `api_version: 1` the wire protocol is additive, so a mixed fleet keeps working.
 
@@ -208,17 +212,18 @@ On a node the short path follows the server rather than the release feed:
 
 ```bash
 termit-uv upgrade --check    # what a run would install: the server's version, nothing downloaded
-termit-uv upgrade            # install it, keep termit-uv.prev, converge with the new binary
+termit-uv upgrade            # install it, keep termit-uv.prev, converge and sync with the new binary
 termit-uv doctor
 ```
 
 `termit-uv upgrade` installs the version the management server reported at the last sync — never
 `latest` — verifies it, writes it beside the running binary and lets **it** run `init`, because the
-new release is the one that knows what it needs. A converge that fails restores the previous binary
-by itself. If it says the server has not reported its version, run `termit-uv sync` first (or name
+new release is the one that knows what it needs; then the same binary runs `sync`. A converge that fails
+restores the previous binary by itself. A sync that fails is reported and leaves the release in place.
+If it says the server has not reported its version, run `termit-uv sync` first (or name
 the release: `--to vX.Y.Z`). The bootstrap script is the other short path — it installs the newest
 release, or the one `--version` names, and runs the same `init` (`vX.Y.Z` is a release tag —
-`v0.7.0`, for example):
+`v0.8.2`, for example):
 
 ```bash
 sh uv.sh --no-enroll                     # the newest release
@@ -247,6 +252,7 @@ you restart by hand and see `start-limit-hit`, run `systemctl reset-failed termi
 start again.
 
 ## 10. Backup and restore
+
 ### 10.1 The management server (backup and restore)
 
 `termit-mn backup` writes an archive containing the database, the configuration, the server's certificate
@@ -299,6 +305,7 @@ it to another machine and keep using it — two boxes with one identity fight ov
 `termit-uv init --relocate` for that case.
 
 ## 11. Uninstall
+
 On a node:
 
 ```bash
@@ -309,37 +316,35 @@ termit-uv uninstall --purge       # also config, state, certificates and the ser
 
 What it does: removes the host firewall table if one is applied, disconnects the WARP tunnel, stops and
 disables the units, removes every path the install manifest recorded, restores the distribution's
-default nginx vhost, and reloads nginx. The table goes first, and on purpose: a default-deny table with no
-command left to remove it is a host nobody can repair without a console. What it deliberately keeps:
-**packages** (nginx may serve other sites; remove `cloudflare-warp` yourself if you want it gone), and —
-without `--purge` — the configuration and the state, so a reinstall keeps the same identity.
+default nginx vhost when no other Termit vhost remains, and reloads nginx. The table goes first, and on
+purpose: a default-deny table with no command left to remove it is a host nobody can repair without a
+console. What it deliberately keeps: **packages** (nginx may serve other sites; remove
+`cloudflare-warp` yourself if you want it gone), and — without `--purge` — the configuration and the
+state, so a reinstall keeps the same identity.
 
-nginx itself keeps running, because it may serve other sites: the stock vhost takes `:80` back, while
-`:443` stays open with a vhost that no longer exists until nginx is restarted — `systemctl restart nginx`
-releases it. `systemctl daemon-reload` is worth running too: the hardening drop-in is gone from disk but
-systemd has it cached, and it says so.
+nginx itself keeps running, because it may serve other sites: on a standalone node the stock vhost
+takes `:80` back, while `:443` stays open with a vhost that no longer exists until nginx is restarted —
+`systemctl restart nginx` releases it. On a combined host the server's `termit-mn.conf` keeps serving
+and the stock vhost stays parked. `systemctl daemon-reload` is worth running too: the hardening drop-in
+is gone from disk but systemd has it cached, and it says so.
 
 On the MN:
 
 ```bash
-systemctl disable --now termit-mn
-rm -f /etc/systemd/system/termit-mn.service /etc/systemd/system/termit-mn-*.service \
-      /etc/systemd/system/termit-mn-*.timer
-rm -rf /etc/termit/mn /var/lib/termit/mn /usr/local/lib/termit
-systemctl daemon-reload
+termit-mn uninstall --dry-run     # what would be removed
+termit-mn uninstall               # units, termit-mn.conf and any old inet termit_mn table; keeps config and state
+termit-mn uninstall --purge       # also config, master key, database, certificates, ACME webroot and user
 ```
 
-`/usr/local/lib/termit` is the probe worker `mn.sh` installs; without it a reinstall is a server that
-cannot check a single node.
+`termit-mn uninstall` removes only the server's side: its units, its `termit-mn.conf` vhost and any old
+`inet termit_mn` table. Without `--purge` the configuration, database, certificates, ACME webroot and
+service user remain for a reinstall or restore; `--purge` removes them as well. On a combined host the
+node, its `termit.conf` and nginx keep serving, and the stock nginx vhost returns only when no Termit
+vhost remains. `--purge` cannot be undone: back up the registry and master key first (§10.1).
 
-The wildcard covers the four unit names the release ships beside the server's own — `termit-mn-firewall`,
-`-firewall-rollback`, `-guard` and `-blocklist`, six files with the two timers
-([`OPERATIONS.md`](OPERATIONS.md) §13.6) — which a server that ever ran `termit-mn firewall on` has
-installed. Leaving them behind leaves a boot unit that does nothing and a timer that keeps trying.
-
-There is no uninstall command for the server: it owns two data directories, the socket's own directory,
-the probe worker in `/usr/local/lib/termit` and its units, and deleting a registry is not something an
-automated command should decide to do.
+The probe worker in `/usr/local/lib/termit` and installed packages are left in place: without the
+worker a reinstalled server cannot check a node, and nginx may serve the node on the same host. Remove
+the worker by hand if the server will not return.
 
 
 ## 12. The QUIC transport does not come up
@@ -351,8 +356,8 @@ works. Work through these in order; each one removes a class of causes.
    A unit that is not `active` has a reason in `journalctl -u termit-hysteria -n 50`: usually a missing
    binary (`termit-uv init` installs it) or a config that stopped parsing after a hand edit.
 2. **Is it the unit or the box?** Restart it and watch the journal. A start that is killed within seconds
-   by the kernel is the memory cap doing its job — `journalctl -k | grep 'Killed process'` names it. That
-   is GO-2026-5288 bounded: the transport comes back, the node's other services never notice.
+   by the kernel is the memory cap doing its job — `journalctl -k | grep 'Killed process'` names it. The
+   transport comes back; the node's other services never notice.
 3. **Can the node read its own key?** `ls -l /var/lib/termit/uv/certs`: `privkey.pem` must be
    `-rw-r----- root termit-hy` inside `drwxr-x--- root termit-hy`. Anything else is a node installed by an
    older build; `termit-uv init` fixes the modes, `chown` alone does not.

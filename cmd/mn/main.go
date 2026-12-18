@@ -86,6 +86,8 @@ func run(args []string, stdout, stderr *os.File) int {
 		return runCompletion(args[1:], stdout, stderr)
 	case "update":
 		return runUpdate(args[1:], stdout, stderr)
+	case "uninstall":
+		return runUninstall(args[1:], stdout, stderr)
 	case "menu":
 		// Flags after `menu` are the admin credential and the socket every admin action needs; they are
 		// parsed there and handed to each command the menu runs.
@@ -110,6 +112,7 @@ Server:
   serve        run the HTTP API, subscription endpoint and scheduler
   backup       write a consistent snapshot
   restore      restore from a snapshot
+  uninstall    remove the server's units and nginx vhost; --purge also removes config, database, certificates and user
 
 Admin:
   invite       create and revoke invite codes, and the enrollment rule they meet

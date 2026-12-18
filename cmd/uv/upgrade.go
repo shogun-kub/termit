@@ -17,12 +17,14 @@ import (
 )
 
 func (a *application) runUpgrade(args []string) int {
-	flags := a.newFlagSet("upgrade", `Replaces this node's binary with another published release and lets
-the new binary converge the node. Without --to it installs the version the management server reported at
-the last sync, never "latest": a node follows its server, not the release feed.
+	flags := a.newFlagSet("upgrade", `Replaces this node's binary with another published release, lets
+the new binary converge the node, and syncs with the management server. Without --to it installs the
+version the management server reported at the last sync, never "latest": a node follows its server, not
+the release feed.
 
 The digest is checked against the release's SHA256SUMS before anything is replaced, the previous binary is
-kept beside it, and a failure to converge puts the previous binary back.`)
+kept beside it, and a failure to converge puts the previous binary back. A sync that fails is reported
+and leaves the installed release in place.`)
 	configFlag := flags.String("config", configPathDefault(), "path to config.yaml")
 	to := flags.String("to", "", "release to install, e.g. v0.7.0 (default: the server's version)")
 	check := flags.Bool("check", false, "say what a run would do, and download nothing")
@@ -74,6 +76,7 @@ kept beside it, and a failure to converge puts the previous binary back.`)
 		fmt.Fprintf(a.stderr, "termit-uv upgrade: the previous binary is back in place; nothing else changed\n")
 		return exitFailure
 	}
+	a.syncAfterUpgrade(ctx, exe, *configFlag)
 	return exitOK
 }
 
@@ -139,4 +142,37 @@ func convergeArgs(configPath string) []string {
 		args = append(args, "--config", configPath)
 	}
 	return args
+}
+
+// syncArgs is what the new binary is told after the converge: one sync against the same configuration,
+// so the server records the new build and transports without waiting for the next agent cycle.
+func syncArgs(configPath string) []string {
+	args := []string{"sync"}
+	if configPath != "" {
+		args = append(args, "--config", configPath)
+	}
+	return args
+}
+
+// syncAfterUpgrade runs the freshly installed binary's sync. A failure is reported but never undoes a
+// converge that already succeeded: the node serves the new release either way, and the next agent cycle
+// (or `termit-uv sync`) repeats the call.
+func (a *application) syncAfterUpgrade(ctx context.Context, exe, configPath string) {
+	fmt.Fprintln(a.stdout, "\nwhat this node runs travels with a sync, so it runs now:")
+	if err := a.runUpgradeSync(ctx, exe, syncArgs(configPath)); err != nil {
+		fmt.Fprintf(a.stderr, "termit-uv upgrade: the node is installed, but the immediate sync failed: %v\n", err)
+		fmt.Fprintln(a.stderr, "termit-uv upgrade: run `termit-uv sync` yourself; the server keeps the old build until then")
+	}
+}
+
+// runUpgradeSync runs the freshly installed binary's sync. It is a seam like runConverge, so a test says
+// it would have run it.
+func (a *application) runUpgradeSync(ctx context.Context, exe string, args []string) error {
+	if a.syncFn != nil {
+		return a.syncFn(ctx, exe, args)
+	}
+	cmd := exec.CommandContext(ctx, exe, args...)
+	cmd.Stdout = a.stdout
+	cmd.Stderr = a.stderr
+	return cmd.Run()
 }

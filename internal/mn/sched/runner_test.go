@@ -4,16 +4,17 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/shogun-kub/termit/internal/mn/probe"
-	"github.com/shogun-kub/termit/internal/mn/sched"
-	"github.com/shogun-kub/termit/internal/mn/store"
-	"github.com/shogun-kub/termit/internal/proto"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/shogun-kub/termit/internal/mn/probe"
+	"github.com/shogun-kub/termit/internal/mn/sched"
+	"github.com/shogun-kub/termit/internal/mn/store"
+	"github.com/shogun-kub/termit/internal/proto"
 )
 
 var now = time.Date(2026, 11, 9, 12, 0, 0, 0, time.UTC)

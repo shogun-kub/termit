@@ -50,7 +50,7 @@ a provisioning script is a hang, not a convenience.
 └──────────────────────────────────────────────────────────────────────┘
 ```
 
-`vX.Y.Z` in the header is this node's build (`v0.7.0`, for example) and the `server` line is the
+`vX.Y.Z` in the header is this node's build (`v0.8.2`, for example) and the `server` line is the
 management server's.
 
 Answer with the number or with the label — `1` and `State` are the same answer, because
@@ -123,8 +123,9 @@ runs.
 
 - `init` — install or converge; the first run asks for domain, email and WARP
 - `wizard` — the whole first installation as questions; remembers the answers between runs
-- `upgrade` — install the release the server names; the previous binary stays beside it and comes back if
-  the converge fails. Offered only when the server named a release that differs from this build.
+- `upgrade` — install the release the server names, converge the node and sync with the server; the
+  previous binary stays beside it and comes back if the converge fails. Offered only when the server
+  named a release that differs from this build.
 - `migrate --relocate` — move the node to another domain (Scenario C)
 - `agentkey --install <file>` — take the key a new home issued after `termit-mn home handoff`
   (asks for the file and confirms; the old key stops working at once)
@@ -165,11 +166,13 @@ Seven choices; `0` goes back up.
 - `firewall` — the host table: status, on, off, confirm, refresh, restore
 - `bans` — what the guard banned, and your own permanent blocks
 
-**Service** — *token, backups, restore*
+**Service** — *token, backups, restore, uninstall*
 
 - `admin rotate` — replace the admin token you are using
 - `backup` — write a consistent snapshot
 - `restore` — put the database and certificates back; asks for the archive and says the server must be stopped
+- `uninstall` — remove the server's units and nginx vhost; the second question adds `--purge`, which also
+  removes the configuration, database, certificates, ACME webroot and service user
 - `update` — install the newest published release and restart the server; asks first, keeps the previous
   binary beside it, and puts it back if the restart fails
 - `update --check` — ask GitHub whether a newer release exists; installs nothing
@@ -181,6 +184,7 @@ Seven choices; `0` goes back up.
   rotation on half a mesh is worse than none)
 
 **Help** — every command and flag.
+
 ## What the menu does not offer
 
 Every command the help lists is reachable from the menu except the ones below. Each is either run by a

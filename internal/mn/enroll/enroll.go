@@ -170,6 +170,13 @@ func (s *Service) Enroll(ctx context.Context, req proto.EnrollRequest, sourceIP 
 	}
 
 	now := s.opts.Now().UTC()
+	epoch, err := s.opts.Store.Epoch(ctx)
+	if err != nil {
+		return Result{}, err
+	}
+	if epoch < 1 {
+		epoch = 1
+	}
 	state := store.StateActive
 	notice := ""
 	if s.opts.Mode == config.ModeInviteApproval {
@@ -195,7 +202,7 @@ func (s *Service) Enroll(ctx context.Context, req proto.EnrollRequest, sourceIP 
 		LastSeenAt:      &now,
 		LastRequestIP:   sourceIP,
 		AgentVersion:    agentVersion,
-		CredentialEpoch: 1,
+		CredentialEpoch: epoch,
 		InviteID:        invite.ID,
 	}
 	if state == store.StateActive {

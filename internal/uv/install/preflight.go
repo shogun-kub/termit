@@ -17,6 +17,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/shogun-kub/termit/internal/colocated"
+	"github.com/shogun-kub/termit/internal/firewall"
 	"github.com/shogun-kub/termit/internal/uv/config"
 )
 
@@ -89,6 +91,9 @@ type PreflightOptions struct {
 	Stat       func(string) (os.FileInfo, error)
 	DiskFree   func(string) (uint64, error)
 	LookupHost func(context.Context, string) ([]string, error)
+	// Colocated reports whether a management server is installed on this host too. It is a seam
+	// because the preflight suite must not depend on the files the machine running it has.
+	Colocated func() bool
 }
 
 // RunPreflight evaluates every check and returns them in a stable order.
@@ -113,7 +118,14 @@ func RunPreflight(ctx context.Context, opts PreflightOptions) PreflightReport {
 	} {
 		checks = append(checks, fn(ctx))
 	}
+	if p.colocated() {
+		checks = append(checks, p.checkColocation(ctx))
+	}
 	return PreflightReport{Checks: checks}
+}
+
+func (p *preflight) colocated() bool {
+	return p.opts.Colocated != nil && p.opts.Colocated()
 }
 
 type preflight struct {
@@ -147,6 +159,9 @@ func (p *preflight) defaults() {
 	}
 	if p.opts.HTTP == nil {
 		p.opts.HTTP = &http.Client{Timeout: 15 * time.Second}
+	}
+	if p.opts.Colocated == nil {
+		p.opts.Colocated = colocated.MNInstalled
 	}
 }
 
@@ -257,6 +272,7 @@ func (p *preflight) checkPorts(ctx context.Context) Check {
 	}
 
 	var busy, ours []string
+	coLocatedHolder := false
 	for _, port := range []int{80, 443} {
 		// One port usually has two listeners, one for each address family. The report names the port
 		// once: `:80 and :80 and :443 and :443` reads like a fault.
@@ -268,6 +284,8 @@ func (p *preflight) checkPorts(ctx context.Context) Check {
 			switch {
 			case l.Process == "nginx" && termitVhost:
 				served = true
+			case l.Process == "termit-mn" && p.colocated():
+				served, coLocatedHolder = true, true
 			case l.Process == "nginx":
 				return Check{
 					Name: "ports", Status: StatusWarn,
@@ -294,11 +312,43 @@ func (p *preflight) checkPorts(ctx context.Context) Check {
 			Name: "ports", Status: StatusFail, Detail: "ports already in use: " + strings.Join(busy, ", "),
 			Hint: "stop the service that owns :80/:443; Termit needs them for ACME and TLS",
 		}
+	case len(ours) > 0 && coLocatedHolder:
+		return Check{Name: "ports", Status: StatusOK,
+			Detail: "the management server holds " + strings.Join(ours, " and ") + " and moves behind nginx during init"}
 	case len(ours) > 0:
 		return Check{Name: "ports", Status: StatusOK, Detail: "nginx serves " + strings.Join(ours, " and ") + " (Termit vhost)"}
 	default:
 		return Check{Name: "ports", Status: StatusOK, Detail: ":80 and :443 are free"}
 	}
+}
+
+// checkColocation carries the one combined-host safety refusal: a legacy management-server table
+// means two owners for the input hook. The node's inet termit_uv table is the only firewall owner
+// on a combined box, and the operator removes the old table before init proceeds.
+func (p *preflight) checkColocation(ctx context.Context) Check {
+	applier := firewall.Applier{Runner: preflightNftRunner{exec: p.opts.Exec}}
+	present, err := applier.Present(ctx, firewall.ServerTable)
+	if err != nil {
+		return Check{Name: "colocation", Status: StatusSkip,
+			Detail: "cannot ask nft about a leftover table: " + err.Error()}
+	}
+	if present {
+		return Check{
+			Name: "colocation", Status: StatusFail,
+			Detail: "a leftover table inet " + firewall.ServerTable + " is applied beside the node",
+			Hint: "remove it with `termit-mn firewall off` or `nft delete table inet " + firewall.ServerTable +
+				"`; a co-located host has one firewall owner, inet " + firewall.NodeTable,
+		}
+	}
+	return Check{Name: "colocation", Status: StatusOK,
+		Detail: "management server and node share this host; one firewall owner is inet " + firewall.NodeTable}
+}
+
+type preflightNftRunner struct{ exec Executor }
+
+func (r preflightNftRunner) Run(ctx context.Context, name string, args []string, stdin string) (string, error) {
+	res, err := r.exec.Run(ctx, Cmd{Name: name, Args: args, Stdin: stdin})
+	return res.Stdout, err
 }
 
 func (p *preflight) checkDNS(ctx context.Context) Check {
@@ -460,7 +510,11 @@ func (p *preflight) checkMemory(context.Context) Check {
 			Hint: "at least 512 MiB is needed for nginx, Xray and the agent"}
 	case total < 768<<20:
 		return Check{Name: "memory", Status: StatusWarn, Detail: detail,
-			Hint: "the steady-state budget is 150–250 MiB; keep swap enabled at this size"}
+			Hint: "the steady-state budget is 150-250 MiB; keep swap enabled at this size"}
+	case p.colocated() && total < 2<<30:
+		return Check{Name: "memory", Status: StatusWarn, Detail: detail,
+			Hint: "a combined management server and node is built for 2 vCPU, 2 GiB RAM and 10 GiB disk; " +
+				"use a larger host or keep the management server on its own machine"}
 	default:
 		return Check{Name: "memory", Status: StatusOK, Detail: detail}
 	}

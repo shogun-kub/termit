@@ -81,12 +81,20 @@ func (s *startStep) Run(ctx context.Context) error {
 		if _, err := s.e.exec.Run(ctx, Cmd{Name: "systemctl", Args: []string{"enable", "--now", service.UsqueUnitName}}); err != nil {
 			return fmt.Errorf("enable %s: %w", service.UsqueUnitName, err)
 		}
+		// Like the agent, the sidecar is restarted even when it was already running: a replaced
+		// usque binary or unit would otherwise stay on the old process until the next restart.
+		if _, err := s.e.exec.Run(ctx, Cmd{Name: "systemctl", Args: []string{"restart", service.UsqueUnitName}}); err != nil {
+			return fmt.Errorf("restart %s: %w", service.UsqueUnitName, err)
+		}
 		if !s.e.serviceActive(ctx, service.UsqueUnitName) {
 			return fmt.Errorf("%s did not stay running", service.UsqueUnitName)
 		}
 		_, _ = s.e.exec.Run(ctx, Cmd{Name: "systemctl", Args: []string{"reset-failed", service.UsqueRelayUnitName}})
 		if _, err := s.e.exec.Run(ctx, Cmd{Name: "systemctl", Args: []string{"enable", "--now", service.UsqueRelayUnitName}}); err != nil {
 			return fmt.Errorf("enable %s: %w", service.UsqueRelayUnitName, err)
+		}
+		if _, err := s.e.exec.Run(ctx, Cmd{Name: "systemctl", Args: []string{"restart", service.UsqueRelayUnitName}}); err != nil {
+			return fmt.Errorf("restart %s: %w", service.UsqueRelayUnitName, err)
 		}
 		if !s.e.serviceActive(ctx, service.UsqueRelayUnitName) {
 			return fmt.Errorf("%s did not stay running", service.UsqueRelayUnitName)

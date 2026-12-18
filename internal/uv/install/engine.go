@@ -130,6 +130,7 @@ func New(opts Options) (*Installer, error) {
 		arch:       opts.Arch,
 		configPath: opts.ConfigPath,
 		executable: opts.Executable,
+		waitFor:    waitForLoopback,
 	}
 	if env.configPath == "" {
 		env.configPath = cfg.Paths.ConfigFile
@@ -150,6 +151,7 @@ func New(opts Options) (*Installer, error) {
 		&userStep{env},
 		&dirsStep{env},
 		&packagesStep{env},
+		&colocationStep{e: env},
 		&warpStep{env},
 		&xrayStep{env},
 	}

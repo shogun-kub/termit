@@ -28,9 +28,42 @@ func TestUsqueAssetURL(t *testing.T) {
 	if err != nil {
 		t.Fatalf("archiveSource: %v", err)
 	}
-	want := "https://github.com/Diniboy1123/usque/releases/download/v4.2.1/usque_4.2.1_linux_amd64.zip"
+	want := "https://github.com/Diniboy1123/usque/releases/download/v5.0.0/usque_5.0.0_linux_amd64.zip"
 	if got != want || !remote {
 		t.Errorf("archiveSource = %q, remote %v; want %q, remote true", got, remote, want)
+	}
+}
+
+// TestUsqueBinaryCheckRequiresThePinnedDigest: a sidecar left behind by an earlier pin must not be
+// reported as the release this build pinned. Before the digest check `init` kept an old executable
+// forever and the version bump never reached an installed node.
+func TestUsqueBinaryCheckRequiresThePinnedDigest(t *testing.T) {
+	t.Parallel()
+	cfg := testConfig(t)
+	cfg.Warp.Transport = config.WarpTransportUsque
+	cfg.Paths.UsqueConfig = filepath.Join(cfg.Paths.ConfigDir, "usque.json")
+	if err := os.MkdirAll(filepath.Dir(cfg.Paths.UsqueBinary()), 0o755); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	if err := os.WriteFile(cfg.Paths.UsqueBinary(), []byte("an earlier usque\n"), 0o755); err != nil {
+		t.Fatalf("write the old binary: %v", err)
+	}
+	env := &stepEnv{
+		cfg:  cfg,
+		log:  slog.New(slog.NewTextHandler(io.Discard, &slog.HandlerOptions{})),
+		now:  func() time.Time { return engineNow },
+		arch: "amd64",
+		st:   state.New(cfg.Domain, engineNow),
+	}
+	check, err := (&usqueBinaryStep{env}).Check(context.Background())
+	if err != nil {
+		t.Fatalf("Check: %v", err)
+	}
+	if check.Satisfied {
+		t.Fatalf("Check accepted a binary with the wrong digest: %+v", check)
+	}
+	if !strings.Contains(check.Detail, "digest") {
+		t.Errorf("Check detail = %q, want it to name the digest", check.Detail)
 	}
 }
 
@@ -154,5 +187,17 @@ func TestInitStartsTheSidecar(t *testing.T) {
 	}
 	if !sb.active[service.UsqueRelayUnitName] {
 		t.Errorf("init left %s inactive", service.UsqueRelayUnitName)
+	}
+	restarted := map[string]bool{}
+	for _, cmd := range sb.exec.calls {
+		if cmd.Name != "systemctl" || len(cmd.Args) < 2 || cmd.Args[0] != "restart" {
+			continue
+		}
+		restarted[cmd.Args[1]] = true
+	}
+	for _, unit := range []string{service.UsqueUnitName, service.UsqueRelayUnitName} {
+		if !restarted[unit] {
+			t.Errorf("init did not restart %s, so a replaced binary or unit would stay on the old process", unit)
+		}
 	}
 }

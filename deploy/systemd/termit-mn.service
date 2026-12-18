@@ -10,6 +10,10 @@
 #
 # The server issues its own TLS certificate on the first start, so :80 and :443 must be reachable and
 # the configured domain must already resolve to this machine (docs/OPERATIONS.md §3).
+#
+# On a combined host (a node is already installed) nginx owns :80 and :443 and this unit writes its own
+# vhost termit-mn.conf against its certificate, authenticates ACME through its own webroot, and listens
+# on a loopback HTTP port instead; the optional ReadWritePaths below cover that mode.
 
 [Unit]
 Description=Termit management server
@@ -34,7 +38,7 @@ UMask=0077
 # /etc, and the admin socket it owns. Everything else is taken away.
 NoNewPrivileges=yes
 ProtectSystem=strict
-ReadWritePaths=/var/lib/termit/mn /run/termit/mn
+ReadWritePaths=/var/lib/termit/mn /run/termit/mn -/var/www/termit/mn-acme -/etc/nginx/sites-available -/etc/nginx/sites-enabled -/var/log/nginx
 RuntimeDirectory=termit/mn
 RuntimeDirectoryMode=0750
 StateDirectory=termit/mn

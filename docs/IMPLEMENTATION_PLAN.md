@@ -3,8 +3,8 @@
 ## 1. How to read this document
 
 Companion to [`DESCRIPTION.md`](DESCRIPTION.md). This document is ordered by implementation order:
-what shipped long ago first, then `0.8.0` and `0.8.1` — what they carried, what is left for `0.8.2`, and
-what is parked. For each release it says what shipped and why, keeps the design notes that belong to it,
+what shipped long ago first, then `0.8.0`, `0.8.1` and `0.8.2` — what they carried, and what is
+parked. For each release it says what shipped and why, keeps the design notes that belong to it,
 and records what a lab or production pass observed. The decisions and the risks we are buying down are
 kept in the sections a reader needs while working (§7).
 
@@ -30,9 +30,11 @@ final tag waits for that (§3.5.12); a purely local change may ship on CI and th
 
 **What "recorded" means.** A pass is recorded when this document carries a dated block naming the
 version that was installed and what was observed on the live hosts, the way §3.4.11, §3.5.15 and §3.8.2 are
-written. Until that block exists the release stays marked pre-release, and flipping the flag is a
-deliberate act that says the pass is done (§3.3.1). The record keeps what did not go well in the same place
-as what did: a measured number, a limit, a defect found late, or a sentence saying what is not proved.
+written. Every release is published with the pre-release flag first; removing the flag is a separate
+decision made afterwards, and a release may stay a pre-release. A published release is never rewritten,
+retagged or deleted, even if it contains critical bugs: the fix is a new release. The record keeps what did
+not go well in the same place as what did: a measured number, a limit, a defect found late, or a sentence
+saying what is not proved.
 
 **Milestone labels.** The records keep the plan's original milestone names — `M0.1`, `M4.3`, `M5-8` —
 because the prose around them refers to them and because renaming history would make the records lie. They
@@ -853,7 +855,7 @@ Delivered:
 | Real Prometheus metrics: enrollments, syncs, check outcomes, a check-duration histogram, nodes by state, scheduler backlog, probe-worker health, server certificate expiry; loopback only, no node identifiers in any label | `internal/mn/metrics`, `internal/mn/server` | unit tests for buckets, labels, escaping, the 403 and the counters; scraped from the live lab server |
 | The dashboard's server block: uptime, database size and schema, prober state with its reason, queue backlog and age, certificate expiry | `admin server.state`, `termit-mn status` | unit tests; live lab output |
 | Per-node history in one series: the last ten probes and self-reports together | `admin uv.show` → `termit-mn uv show` | live lab output |
-| A redaction test: enrolment and sync log identifiers, never the agent key, subscription token, probe UUID, invite code or node UUID | `internal/mn/server` | the test fails if any of them appears |
+| A redaction test: enrollment and sync log identifiers, never the agent key, subscription token, probe UUID, invite code or node UUID | `internal/mn/server` | the test fails if any of them appears |
 | In-place certificate renewal on the server: it re-checks every six hours, writes through the CA's chain and serves the new pair on the next handshake — no restart, and a failed attempt keeps the old certificate in service | `internal/mn/cert` (loader + loop), `termit-mn serve` | unit tests for the reload, the broken-pair case and the loop; lab: a certificate swapped under a running server was served immediately, swapped back, and the real chain still validated |
 
 The three places where `DESCRIPTION.md` contradicted the build are reconciled as of 2026-11-21: the sync
@@ -2498,13 +2500,13 @@ certificates, the keys and the client links stayed, `doctor` ended `ok`, and the
 after the nodes synced. That run also settled the shape of the page: 0.6.0 has no `update`/`upgrade`, so
 the jump to 0.7.0 is the scripts', and the commands the release adds are what a 0.7.0 mesh uses after it.
 
-## 5. 0.8.0, 0.8.1 and what is left
+## 5. 0.8.0 through 0.8.2 and what is left
 
 `0.8.0` shipped on 2026-12-07 and was promoted on 2026-12-08 (§5.2.8); `0.8.1` shipped on 2026-12-16 and
-carries the byte budget (§5.2.2). This chapter keeps the scope each was planned with and what it actually
-carried (§5.1, §5.2), then the combined box left for `0.8.2` (§5.2.3) and the parked items with the
-condition that un-parks each (§5.3). Everything here names the rule or the decision behind it, so nobody
-re-discovers it from scratch.
+carries the byte budget (§5.2.2); `0.8.2` shipped on 2026-12-18 with the combined box (§5.2.3). This
+chapter keeps the scope each was planned with and what it actually carried (§5.1, §5.2), then the parked
+items with the condition that un-parks each (§5.3). Everything here names the rule or the decision behind
+it, so nobody re-discovers it from scratch.
 
 ### 5.1 Small items folded into 0.8.0
 
@@ -2551,17 +2553,22 @@ report. The gate entry stays until `govulncheck` stops reporting it. With the ow
 `0.8.1`, the deadline moved from `0.8.1` to `0.8.2` in the same commit while the record still had not
 changed.
 
-**The two items the release left.** Traffic limits (§5.2.2) shipped in `0.8.1` on 2026-12-16. The
-combined box (§5.2.3) is `0.8.2`: it changes the install and uninstall path of both binaries and waits on
-the decision §5.2.3 records.
+**Resolved with the dependency refresh, 2026-12-17.** The record was corrected upstream on
+2026-12-16T21:36:23Z: GO-2026-5288 now names `github.com/apernet/hysteria/extras/v2` over 2.5.0–2.8.2,
+fixed in 2.8.2. `govulncheck` no longer reports it, the exclusion was removed from
+`deploy/vulnerabilities.json`, and the pinned Hysteria moved to 2.14.1 alongside Go 1.27.5, `x/crypto`
+0.62.0 and `modernc.org/sqlite` 1.64.0.
+
+**The two items the release left.** Traffic limits (§5.2.2) shipped in `0.8.1` on 2026-12-16, and the
+combined box (§5.2.3) in `0.8.2` on 2026-12-18; it changed the install and uninstall path of both binaries,
+with its decisions taken on 2026-12-16 (`QUESTIONS.md` §0d).
 
 **What 0.8.0 actually carried, 2026-11-28.** Four of the six: §5.2.1 (a second management server in the
 mesh, with the ten lab drills green), §5.2.4 (the second vantage, including the `status` line and the
 metric), §5.2.5 (completion, with the per-command flag table) and §5.2.6 (the WebSocket rendering, off
-unless asked for). §5.2.2 and §5.2.3 stayed out for the reason each one states — both wait on a decision
-that is not mine to make — and they are what the next release starts with. One more was added after the
-freeze and before the tag, at the owner's request: the server's ban engine counts its own refusals
-(§5.2.7).
+unless asked for). §5.2.2 and §5.2.3 stayed out because both waited on the owner's decisions, and they
+are what the next release starts with. One more was added after the freeze and before the tag, at the
+owner's request: the server's ban engine counts its own refusals (§5.2.7).
 
 **Proved on the lab, 2026-11-28 (checklist items 6 and 7).** Both binaries were built with
 `deploy/release --version v0.8.0`, installed over the path their units run, and reported `v0.8.0 (commit
@@ -2898,39 +2905,48 @@ its own TLS listener on `:443` and its ACME challenge listener on `:80` (`docs/O
 two- or three-person mesh that second box is the most expensive part of the deployment, and the natural
 request is one VPS that runs both binaries.
 
-**Next release, `0.8.2`.** The owner scheduled this item for `0.8.2` on 2026-12-16. It is a topology
-change, not a packaging one: the invariants are written against "one process owns the ports and the
-certificate" (`DESCRIPTION.md` §11), and nothing here weakens them — but the ownership rule has to be
-decided first.
+**`0.8.2`, shipped 2026-12-18; decisions taken 2026-12-16 (`QUESTIONS.md` §0d).** The owner scheduled this
+item for `0.8.2` on 2026-12-16. It is a topology change, not a packaging one: the invariants are written
+against "one process owns the ports and the certificate" (`DESCRIPTION.md` §11), and nothing here weakens
+them. The design is fixed:
 
-Constraints, in the order they decide the design:
-
-1. **One owner per port.** nginx is the only `:80`/`:443` listener, and it routes by SNI/Host — the
-   node's name to the local core, the MN's name to the MN on a loopback port — or the MN moves to its
-   own port and every server URL and firewall rule changes. The first keeps the client shape and is the
-   recommended direction.
-2. **Two certificates, one ACME listener.** Both names need a leaf on the same address, and two ACME
-   clients would fight over the challenge. The handler must be shared (one nginx `/.well-known/`
-   location, forwarded to whichever role is renewing), while each role keeps renewing and pinning its
-   own leaf: the MN pins every node's leaf, the node pins nothing.
-3. **The decoy has two owners.** The node's decoy is an nginx tree under `/var/www/termit`; the MN
-   serves its own from memory (`internal/mn/server/decoy.go`). Combined, SNI decides which site a
-   visitor gets, and that is a fingerprint decision as much as routing: the two sites must not share a
-   template seed or look like one deployment serving two names.
-4. **The MN still never proxies.** Two systemd units, two service users, two state directories
-   (`/var/lib/termit/mn`, `/var/lib/termit/uv`); the node keeps its own core and WARP, and the MN
-   process stays traffic-free. No shared daemon.
-5. **Firewall and ban ownership.** The node's optional table is `inet termit_uv`, the MN's is
-   `inet termit_mn`; combined they must not both claim `input`, the node's `firewall on` must not cut
-   the MN's ACME or admin socket, and the ban engine must never ban the MN's own loopback traffic.
-6. **The failures become one.** A box that is down or whose subnet is blocked now takes the registry
-   with it: one address costs the whole mesh, not one path. That is a policy choice (right for two
-   people, wrong for six) and belongs in the install documentation next to the command.
-7. **Lifecycle, not just install.** Two installers and two upgrade paths, and `termit-uv uninstall
-   --purge` must leave the MN's vhost, certificate and units alone and restore only its own. The MN has
-   no uninstall command today (it is done by hand, `docs/RUNBOOK.md` §11), so a combined box needs one
-   that leaves the node serving. The backup story becomes two archives and one master key, and the
-   resource budget is the sum of `DESCRIPTION.md` §13.1, which a 1 GB node box does not meet.
+1. **Two names, nginx owns the ports.** The MN name in `mn.url` and the node's member name are two DNS
+   names on one address. nginx is the only `:80`/`:443` listener and routes by SNI/`Host`: node paths to
+   its decoy, xray paths and core; the MN name to the MN on a loopback port (`127.0.0.1:9443` by default,
+   configurable) speaking plain HTTP behind nginx. Client links, subscriptions and firewall ports stay as
+   they are, and the MN receives the real client address from nginx and trusts it only on loopback.
+2. **Two certificates, one ACME listener.** Each name keeps its own leaf, ACME account and renewal
+   schedule, and nginx serves both by SNI. The single nginx `/.well-known/acme-challenge/` on `:80` serves
+   a separate webroot per role; no second ACME listener exists. Each role renews and validates its own
+   certificate before reloading nginx. The MN still pins every node's leaf; the node pins nothing.
+3. **Two decoy sites, SNI picks one.** The node serves its static tree under `/var/www/termit/site`; the
+   MN serves its in-memory site behind the loopback port. Seeds are generated independently and never
+   copied between roles; templates are independent, and a combined default picks the other archetype for
+   the second role unless the operator names one.
+4. **The MN still never proxies.** Two binaries, units, service users and state directories
+   (`/var/lib/termit/mn`, `/var/lib/termit/uv`); the node keeps its core and WARP, and the MN process
+   stays traffic-free with no routes in the core. No shared daemon. nginx is shared infrastructure with
+   one vhost file per role: `termit.conf` for the node and `termit-mn.conf` for the MN. Installers stay
+   separate (`mn.sh`, `uv.sh`); the second detects the existing role and enters co-located mode, and the
+   install order does not break the first role.
+5. **One firewall owner.** The node's `inet termit_uv` table owns the host `input` hook on a combined box;
+   `termit-mn firewall on` refuses there and points at `termit-uv firewall`, and no `inet termit_mn` table
+   is created. Firewall stays strictly opt-in. Both guards write bans into one shared set and ignore
+   loopback; the firewall does not cut ACME on `:80`, the API behind nginx or the admin unix socket. A
+   leftover `inet termit_mn` table makes a co-located init refuse with an explanation until the operator
+   removes it.
+6. **The failure is accepted for small meshes.** This box is for a two- or three-person mesh: one address
+   costs both the registry and one node when it fails or is blocked. The guide says so next to the install
+   command and recommends a separate MN or replica for larger meshes. The minimum combined machine is the
+   MN class — 2 vCPU, 2 GB RAM, 10 GB disk; a 1 GB node box is not supported and is flagged in preflight —
+   while a 1 vCPU / 1 GB box remains the normal node target.
+7. **Independent lifecycle, two backups.** `termit-mn update` restarts only `termit-mn`; a node update
+   leaves the MN alone. The MN gains `termit-mn uninstall [--purge]`, removing only its units,
+   `termit-mn.conf` and any old `inet termit_mn` table; configuration, database, certificates, webroot
+   and user stay unless `--purge` is given; `termit-uv uninstall --purge` removes only the node's.
+   The stock default vhost returns only when no Termit vhost remains, and nginx keeps running. Backups
+   stay two — the MN registry archive and the node's config/state/certificates snapshot — with the master
+   key only in the MN archive; the guide documents both steps.
 
 Acceptance: one box from a clean image — both names served over TLS, `termit-mn status` and
 `termit-uv doctor` green, exactly one process per port, a client through the node reaching the internet
@@ -3141,19 +3157,6 @@ the client that cannot read XHTTP is the whole point; if a future core drops it,
 with it and a stock-sing-box client has no answer again. That is a reason to keep the client matrix
 in `OPERATIONS.md` §8.1 current, not a reason to remove it now.
 
-**Proved on the lab, 2026-11-28.** A node at `dev` regenerated its vhost and core config: the inbound
-listened on `127.0.0.1:8444` with the derived path, `nginx -t` accepted the location, and a real
-client — xray-core with a `ws` outbound through `termit-uv1.lan:443` — fetched
-`https://cp.cloudflare.com/generate_204` and got `204`, exactly as it did over XHTTP. The server
-stored `xhttp,websocket` for the node and the subscription carried both links, with
-`type=ws` and the same path nginx routes; a node still on the previous build kept its single link.
-
-One caveat, from the core's own log: `transport/internet/websocket` prints that WebSocket **is
-deprecated** and might be removed, urging XHTTP instead. It works in 26.11.9, and it stays because
-the client that cannot read XHTTP is the whole point; if a future core drops it, this rendering goes
-with it and a stock-sing-box client has no answer again. That is a reason to keep the client matrix
-in `OPERATIONS.md` §8.1 current, not a reason to remove it now.
-
 #### 5.2.7 Banning what hammers the server's URLs
 
 The server has the same ban engine as a node (`termit-mn guard`), but on the server it only ever counted
@@ -3225,6 +3228,24 @@ Helsinki and Warsaw, `gn` exited through `104.28.218.38`, and the server probed 
 Four more nodes in the registry are other people's machines. This workstation holds no key for
 them, so they stay on 0.7.0 until their owners take the note, and the pass is open rather than red.
 
+#### 5.2.9 The 0.8.1 production pass, 2026-12-16
+
+The production server took `v0.8.1` first with `sh mn.sh --version v0.8.1`: registry backed up to
+`termit-20261216T185951Z.tar.gz`, schema migrated 11 → 12, seven nodes active, the certificate unchanged,
+and the old binary kept at `/root/termit-mn-080`. All seven nodes answered `check_ok` after the move.
+
+The three nodes this workstation can reach took `sh uv.sh --version v0.8.1 --no-enroll` the same day:
+`then5`, `then4` and `gn`. Each kept its identity, certificate, `config.yaml` and `xray.json` digests,
+firewall table and transport, and came back as `termit-uv v0.8.1 (884141e)`; `termit-uv doctor` ended `ok`
+on all three. `then5` exits at `104.28.222.16` (wireguard), `gn` at `104.28.250.39` (wireguard), and
+`then4` at `2a09:bac1:5bc0:40::49:1cc` (usque, UDP through warp). The usque sidecar on `then4` had not
+answered since earlier in the day (last log entry 00:31 UTC); a `systemctl restart termit-usque` brought it
+back, after which `warp status` and `doctor` were green. One `termit-uv agent --once` per node moved the
+`AGENT` column and delivered its report.
+
+Four more nodes in the registry are other people's machines; this workstation holds no key for them, so
+they stay on `0.8.0` until their owners update, and the server keeps them `active` with `check_ok`.
+
 ### 5.3 Parked
 
 Understood, wanted, and out of every release's scope: each is waiting for a user or for something outside
@@ -3286,7 +3307,7 @@ and so not the 0.5.0 leak, but it is not what the key says either. The configura
 family on that transport instead of pretending to apply it (`docs/guide/using-uv.md`), so nothing is
 silently ignored; what is missing is the knob.
 
-It was §5.1.2 until 2026-11-27 and is parked on the third-party daemon: `usque` 4.2.1's `socks` mode takes
+It was §5.1.2 until 2026-11-27 and is parked on the third-party daemon: `usque` 5.0.0's `socks` mode takes
 a bind address, a port, credentials, resolvers, an SNI and `--http2`, and its configuration file carries one
 endpoint per family but no egress-family switch — the sidecar cannot be told, and the core cannot tell it
 either, because it hands each connection to a SOCKS5 proxy as a name or an address and never sees the family
@@ -3355,7 +3376,6 @@ v0.5.0 took part of this list back off it (§3.6); everything here without a cor
   the reasons recorded in §3.6.1; Trojan was considered and left out there too.
 - Federation between independent MNs; node reputation. Multi-vantage probing (§5.2.4) and replication
   in one mesh (§5.2.1) shipped in `0.8.0` and are no longer deferred.
-- One machine running both the MN and a node (§5.2.3).
 - Web admin UI; Telegram bot. Traffic accounting and quotas left this list on 2026-12-08 (§5.2.2).
 - IPv6-only nodes; non-Debian distributions (an explicit portability milestone, not a side effect).
 - Hot certificate reload without a restart (depends on Xray capabilities).
@@ -3463,7 +3483,7 @@ path cooperate.
 | R4 | Daily convergence means up to 24 h of stale peers | High (by design) | Low | documented; `termit-mn check now` + admin CLI for urgent cases; sync interval configurable |
 | R5 | Let's Encrypt path untested in the LAN lab | High | Medium | Pebble covers the ACME code path; the real-domain pass gates promoting a release out of pre-release, and the workflow publishes pre-release until it is done |
 | R6 | MN compromise or DB theft exposes all pair credentials | Low | Critical | master key can live outside the DB; backups encrypted by the operator; threat model documented |
-| R7 | Scope creep toward a panel/quota/billing product | High | Medium | the non-goals list is explicit; the one exception is the per-node cap (§5.2.2), scoped there and nowhere else; v1 API stays minimal |
+| R7 | Scope creep towards a panel/quota/billing product | High | Medium | the non-goals list is explicit; the one exception is the per-node cap (§5.2.2), scoped there and nowhere else; v1 API stays minimal |
 | R8 | Dependency churn (SQLite, ACME, xray-core pinning) | Medium | Medium | pin versions + checksums, `govulncheck`, small module graph |
 | R9 | Development host has no Go/Docker and targets Linux | High | Low | M0.1 installs the toolchain; cross-compile; lab machines are the runtime |
 | R10 | Decoy templates look fake | Medium | Medium | user supplies the inspiration source; generator is pluggable; `termit-uv renew-site` iterates |

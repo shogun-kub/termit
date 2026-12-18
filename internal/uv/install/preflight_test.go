@@ -40,10 +40,11 @@ func healthyChecks(t *testing.T, exec *fakeExecutor, cfg *config.Config) Preflig
 	cfg.ACME.Directory = acmeServer.URL + "/dir"
 
 	return PreflightOptions{
-		Config: cfg,
-		Exec:   exec,
-		Arch:   "amd64",
-		EUID:   func() int { return 0 },
+		Config:    cfg,
+		Exec:      exec,
+		Arch:      "amd64",
+		EUID:      func() int { return 0 },
+		Colocated: func() bool { return false },
 		ReadFile: func(name string) ([]byte, error) {
 			switch name {
 			case "/etc/os-release":
@@ -389,5 +390,74 @@ func TestTheCertificateStepRefusesAForeignName(t *testing.T) {
 	own := func(context.Context, string) ([]string, error) { return ownAddresses(t), nil }
 	if got := checkDomain(ctx, cfg, own); got.Status != StatusOK {
 		t.Fatalf("a name pointing at this host = %q, want %q (%s)", got.Status, StatusOK, got.Detail)
+	}
+}
+
+// combinedHealthyExec answers the commands a healthy combined host runs; nftTables is what
+// `nft -j list tables` returns.
+func combinedHealthyExec(ss, nftTables string) *fakeExecutor {
+	return &fakeExecutor{handler: func(cmd Cmd) (Result, error) {
+		switch cmd.Name {
+		case "timedatectl":
+			return okResult("yes\n")
+		case "ss":
+			return okResult(ss)
+		case "apt-get":
+			return okResult("apt 3.0.16 (amd64)\n")
+		case "nft":
+			return okResult(nftTables)
+		}
+		return failedResult(cmd, 127, "not found")
+	}}
+}
+
+func TestPreflightCombinedFlagsAOneGiBNodeAndAllowsTheServerPorts(t *testing.T) {
+	t.Parallel()
+	cfg := config.Default()
+	cfg.Domain = "node.example.com"
+	ss := `LISTEN 0 511 0.0.0.0:443 0.0.0.0:* users:(("termit-mn",pid=1,fd=6))` + "\n"
+	exec := combinedHealthyExec(ss, `{"nftables": [{"table": {"family": "inet", "name": "termit_uv"}}]}`)
+	opts := healthyChecks(t, exec, cfg)
+	opts.Colocated = func() bool { return true }
+	innerRead := opts.ReadFile
+	opts.ReadFile = func(name string) ([]byte, error) {
+		if name == "/proc/meminfo" {
+			return []byte("MemTotal:        1048576 kB\n"), nil
+		}
+		return innerRead(name)
+	}
+
+	report := RunPreflight(context.Background(), opts)
+	got := statuses(report)
+	if got["ports"] != StatusOK {
+		t.Errorf("a management server holding :443 on a combined host = %q, want ok", got["ports"])
+	}
+	if got["memory"] != StatusWarn {
+		t.Errorf("a 1 GiB combined host = %q, want a warning", got["memory"])
+	}
+	if got["colocation"] != StatusOK {
+		t.Errorf("colocation = %q, want ok", got["colocation"])
+	}
+	if !report.OK() {
+		t.Errorf("a 1 GiB combined host should be installable with a warning: %+v", report.Failures())
+	}
+}
+
+func TestPreflightCombinedRefusesALeftoverServerFirewallTable(t *testing.T) {
+	t.Parallel()
+	cfg := config.Default()
+	cfg.Domain = "node.example.com"
+	exec := combinedHealthyExec("", `{"nftables": [{"table": {"family": "inet", "name": "termit_mn"}}]}`)
+	opts := healthyChecks(t, exec, cfg)
+	opts.Colocated = func() bool { return true }
+
+	report := RunPreflight(context.Background(), opts)
+	if got := statuses(report)["colocation"]; got != StatusFail {
+		t.Fatalf("colocation = %q, want fail: %+v", got, report.Checks)
+	}
+	for _, check := range report.Checks {
+		if check.Name == "colocation" && !strings.Contains(check.Hint, "termit-mn firewall off") {
+			t.Errorf("refusal hint = %q, want the way to remove the old table", check.Hint)
+		}
 	}
 }

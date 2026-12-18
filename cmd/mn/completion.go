@@ -14,6 +14,7 @@ const mnCommands = complete.Tree(`init
 serve
 backup
 restore
+uninstall
 invite: create list revoke policy
 uv: list show approve reject reissue agentkey block unblock rm forget check
 uv check: now
@@ -73,6 +74,7 @@ var mnFlagWords = map[string]string{
 	"serve":         "--config --http",
 	"status":        "--config --socket --token --token-file",
 	"sub rotate":    "--config --domain --socket --token --token-file",
+	"uninstall":     "--config --dry-run --purge",
 	"update":        "--apply --check --config --release-base",
 	"uv agentkey":   "--config --socket --token --token-file",
 	"uv approve":    "--config --socket --token --token-file",

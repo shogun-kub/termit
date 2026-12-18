@@ -8,7 +8,9 @@
 #   systemctl daemon-reload && systemctl enable --now termit-mn-guard
 #
 # It only ever adds and removes elements inside the table `termit-mn firewall on` applied; with no table
-# it reads nothing and does nothing, which is why it is safe to leave enabled.
+# it reads nothing and does nothing, which is why it is safe to leave enabled. On a combined host it
+# targets the node's inet termit_uv table and reconciles the node's bans record beside its own; the
+# optional ReadOnlyPaths below lets it read that record.
 
 [Unit]
 Description=Termit ban engine (management server)
@@ -31,6 +33,7 @@ Nice=10
 NoNewPrivileges=yes
 ProtectSystem=strict
 ReadWritePaths=/var/lib/termit/mn
+ReadOnlyPaths=-/var/lib/termit/uv
 ProtectHome=yes
 PrivateTmp=yes
 ProtectKernelTunables=yes

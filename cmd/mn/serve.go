@@ -180,7 +180,39 @@ func runServe(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "termit-mn serve: %v\n", err)
 		return exitFailure
 	}
-	if *plainHTTP {
+	if cfg.BehindNginx {
+		// Co-located on the node's machine: nginx owns :80/:443, terminates TLS with this server's
+		// own certificate and forwards plain HTTP to the loopback listener. The certificate and the
+		// vhost are validated before nginx is reloaded, and Renew keeps doing the same.
+		tlsPaths, err := ensureMNBehindNginx(ctx, cfg, logger, nginxRunner{}.Run)
+		if err != nil {
+			fmt.Fprintf(stderr, "termit-mn serve: %v\n", err)
+			return exitFailure
+		}
+		if adminService != nil {
+			adminService.Server.CertificatePath = tlsPaths.CertPath
+		}
+		applied := tlsPaths.NotAfter
+		go cert.KeepFresh(ctx, 6*time.Hour, func(attempt context.Context) (bool, error) {
+			paths, err := cert.Ensure(attempt, cert.Options{Config: cfg, Logger: logger})
+			if err != nil {
+				return false, err
+			}
+			// A failed vhost validation or reload leaves the certificate file new but nginx old;
+			// comparing the expiry makes the next tick retry the reload without issuing again.
+			if !paths.Renewed && paths.NotAfter.Equal(applied) {
+				return false, nil
+			}
+			if err := applyMNWeb(attempt, cfg, nginxRunner{}.Run); err != nil {
+				return false, fmt.Errorf("apply the vhost after certificate renewal: %w", err)
+			}
+			applied = paths.NotAfter
+			return paths.Renewed, nil
+		}, logger)
+		logger.Info("serving plain HTTP behind nginx", "domain", cfg.Domain, "listen", cfg.Listen,
+			"not_after", tlsPaths.NotAfter.UTC().Format(time.RFC3339))
+		go func() { serveErr <- server.Serve(ln) }()
+	} else if *plainHTTP {
 		fmt.Fprintln(stderr, "termit-mn serve: --http is set; the API is not encrypted")
 		go func() { serveErr <- server.Serve(ln) }()
 	} else {
@@ -310,9 +342,10 @@ func buildHandler(cfg *config.Config, db *store.Store, logger *slog.Logger,
 		Decoy:    mask,
 		// Four lines per refusal the guard wants: a threshold raised in the configuration still gets
 		// enough input, and the per-source budget still bounds the file.
-		FailureLog:    failureLogPath(cfg),
-		FailureLines:  4 * cfg.Security.Guard.Path404.Attempts,
-		FailureWindow: cfg.Security.Guard.Path404.Window.Std(),
+		FailureLog:           failureLogPath(cfg),
+		FailureLines:         4 * cfg.Security.Guard.Path404.Attempts,
+		FailureWindow:        cfg.Security.Guard.Path404.Window.Std(),
+		TrustLoopbackHeaders: cfg.BehindNginx,
 	})
 }
 

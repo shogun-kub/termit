@@ -97,6 +97,9 @@ type application struct {
 	// convergeFn runs the freshly installed binary after an upgrade; nil means `exe init`. Tests set it,
 	// so an upgrade test never starts a second process.
 	convergeFn func(context.Context, string, []string) error
+	// syncFn runs the freshly installed binary's sync after the converge; nil means `exe sync`. Tests
+	// set it, so an upgrade test never starts a second process.
+	syncFn func(context.Context, string, []string) error
 }
 
 // translator is the language of the current session. A command that never resolves one gets the
@@ -213,7 +216,7 @@ Commands:
   sync         reconcile the core with the server's peer set; --check reports drift
   agent        run the long-running node loop (the systemd service); --once runs one cycle
   unblock      ask the server to verify this node and lift a block
-  upgrade      replace this node's binary with a published release and converge
+  upgrade      replace this node's binary with a published release, converge and sync
   migrate      move this node to a new domain (--relocate)
   agentkey     show the credential identity, or install a key a new home issued
   completion   write a bash or zsh completion script

@@ -4,11 +4,14 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"net/netip"
 	"time"
 
+	"github.com/shogun-kub/termit/internal/colocated"
 	"github.com/shogun-kub/termit/internal/firewall"
 	"github.com/shogun-kub/termit/internal/hardencmd"
 	"github.com/shogun-kub/termit/internal/mn/config"
+	uvconfig "github.com/shogun-kub/termit/internal/uv/config"
 	"github.com/shogun-kub/termit/internal/uv/install"
 )
 
@@ -29,11 +32,31 @@ type mnHarden struct {
 	exec install.Executor
 	now  func() time.Time
 	root func() bool
+	// colocated reports whether a node is installed on this host too. Tests set it so the machine
+	// running the suite cannot change the answer.
+	colocated func() bool
+}
+
+func (h *mnHarden) isColocated() bool {
+	if h.colocated != nil {
+		return h.colocated()
+	}
+	return colocated.UVInstalled()
 }
 
 func (*mnHarden) Name() string { return "termit-mn" }
 
 func (*mnHarden) Table() (string, []int) { return firewall.ServerTable, firewall.ServerPorts }
+
+// SharedTable is the table the server's guard and ban commands use. On a combined host the node's
+// inet termit_uv table is the single owner of the input hook, so both guards and both ban commands
+// write into its sets; the server's own table is never created there.
+func (h *mnHarden) SharedTable() (string, []int) {
+	if h.isColocated() {
+		return firewall.NodeTable, firewall.NodePorts
+	}
+	return firewall.ServerTable, firewall.ServerPorts
+}
 
 func (*mnHarden) Units() hardencmd.Units {
 	return hardencmd.Units{
@@ -53,7 +76,7 @@ func (h *mnHarden) Open(path string) (*hardencmd.Component, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &hardencmd.Component{
+	component := &hardencmd.Component{
 		Security:   &cfg.Security,
 		ConfigPath: path,
 		Paths: hardencmd.Paths{
@@ -65,20 +88,53 @@ func (h *mnHarden) Open(path string) (*hardencmd.Component, error) {
 		// The built-in ranges are the whole protected set on the server: it has no management server of its
 		// own to keep reachable, and ssh_from is already part of that set.
 		Never: nil,
-	}, nil
+	}
+	if h.isColocated() {
+		component.SharedBans = []string{uvBansPath()}
+		// The node's ssh_from networks are the operator's way in; a ban on this shared table must
+		// never cut them either.
+		var protected []netip.Prefix
+		if nodeCfg, err := uvconfig.Load(colocated.UVConfigPath); err == nil {
+			if prefixes, err := firewall.Prefixes(nodeCfg.Security.Firewall.SSHFrom); err == nil {
+				protected = prefixes
+			}
+		}
+		if len(protected) > 0 {
+			component.Never = func(context.Context) []netip.Prefix { return protected }
+		}
+	}
+	return component, nil
+}
+
+func uvBansPath() string {
+	if cfg, err := uvconfig.Load(colocated.UVConfigPath); err == nil {
+		return cfg.Paths.BansPath()
+	}
+	return colocated.UVBansPath
+}
+
+// refuseFirewallOn is the one-host firewall rule: on a combined box the node's inet termit_uv
+// table owns the input hook and the server refuses to apply a second table.
+func (h *mnHarden) refuseFirewallOn() string {
+	if !h.isColocated() {
+		return ""
+	}
+	return "this host also runs a node: inet " + firewall.NodeTable + " is the single firewall owner; " +
+		"run `termit-uv firewall on` instead"
 }
 
 // env is the shared command's view of this process.
 func (h *mnHarden) env(stdout, stderr io.Writer) *hardencmd.Env {
 	return &hardencmd.Env{
-		Target:     h,
-		ConfigPath: serverConfigPath,
-		Stdout:     stdout,
-		Stderr:     stderr,
-		Exec:       h.exec,
-		Now:        h.now,
-		Root:       h.root,
-		Rollback:   h.rollback,
+		Target:           h,
+		ConfigPath:       serverConfigPath,
+		Stdout:           stdout,
+		Stderr:           stderr,
+		Exec:             h.exec,
+		Now:              h.now,
+		Root:             h.root,
+		Rollback:         h.rollback,
+		RefuseFirewallOn: h.refuseFirewallOn,
 	}
 }
 
