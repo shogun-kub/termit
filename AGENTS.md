@@ -254,6 +254,11 @@ has already passed CI and the lab.
 - **The version is written in four places and they must agree**: the branch name, the tag,
   `deploy/release --version` and the changelog heading. There is no version file to edit.
 - **`push --force` is forbidden on `main` and `dev`.** Do not amend someone else's commit.
+- **Align the documentation with the release number before the actual release.** The README status and
+  planned sections in both languages, the changelog heading and any guide or reference that names the
+  current release name the version being released — not the previous one — before tagging. A `p<n>`
+  build may leave the previous release standing; a final release may not. `docs/RELEASE.md` §6 steps
+  3 and 9 check this.
 - **A final release carries no documentation its own publication falsifies.** The tree behind a
   `v<version>` tag is immutable and is what a participant reads, so before that tag sweep for claims
   that stop being true the moment it lands: "stays a pre-release until …", "the pass is

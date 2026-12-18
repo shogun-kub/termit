@@ -164,6 +164,10 @@ The server carries the same table under its own name, `inet termit_mn`, publishi
 The commands are the same with a different binary: `termit-mn firewall`, `termit-mn bans`,
 `termit-mn guard`.
 
+On a combined host there is one owner instead: `termit-uv firewall on` applies `inet termit_uv` for both
+roles, `termit-mn firewall on` refuses and points at it, and both guards share the node table's ban sets
+and never ban loopback.
+
 Two differences: the server writes its own failure log instead of reading nginx's — every 4xx answer
 becomes one line in `/var/lib/termit/mn/failures.log`, and the guard counts it with the same ladder — and
 its units are plain files in `deploy/systemd` rather than generated ones. That is why `termit-mn firewall

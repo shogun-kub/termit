@@ -179,6 +179,37 @@ func TestEnrollParksTheNodeInApprovalMode(t *testing.T) {
 	}
 }
 
+func TestEnrollJoinsTheCurrentMeshEpoch(t *testing.T) {
+	t.Parallel()
+	service, db := newService(t, config.ModeInvite, staticResolver{ips: []string{testIP}}, &fakeProber{})
+	ctx := context.Background()
+	if err := db.CreateUV(ctx, store.UV{
+		ID: "uv_old", Domain: "old.example.com", SelfUUID: testUUID,
+		State: store.StateActive, CreatedAt: testNow, CredentialEpoch: 1,
+	}); err != nil {
+		t.Fatalf("CreateUV: %v", err)
+	}
+	if _, err := db.RotateEpoch(ctx, 2, testNow); err != nil {
+		t.Fatalf("RotateEpoch: %v", err)
+	}
+	createInvite(t, db, "ABCD-EFGH", 1, nil)
+
+	result, err := service.Enroll(ctx, request(t, "abcd-efgh"), testIP, "termit-uv/test")
+	if err != nil {
+		t.Fatalf("Enroll: %v", err)
+	}
+	if result.UV.CredentialEpoch != 2 {
+		t.Errorf("enrolled at epoch %d, want the mesh epoch 2", result.UV.CredentialEpoch)
+	}
+	stored, err := db.UVByID(ctx, "uv_test")
+	if err != nil {
+		t.Fatalf("UVByID: %v", err)
+	}
+	if stored.CredentialEpoch != 2 {
+		t.Errorf("stored epoch = %d, want 2", stored.CredentialEpoch)
+	}
+}
+
 func TestEnrollRefusals(t *testing.T) {
 	t.Parallel()
 	expired := testNow.Add(-time.Hour)

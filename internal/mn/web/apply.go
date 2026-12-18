@@ -49,6 +49,10 @@ func Apply(ctx context.Context, opts ApplyOptions) error {
 		if err := os.MkdirAll(opts.Spec.ACMEWebroot, 0o755); err != nil {
 			return fmt.Errorf("web: create %s: %w", opts.Spec.ACMEWebroot, err)
 		}
+		// The caller may run under UMask=0077; nginx must be able to traverse this public webroot.
+		if err := os.Chmod(opts.Spec.ACMEWebroot, 0o755); err != nil {
+			return fmt.Errorf("web: make %s public: %w", opts.Spec.ACMEWebroot, err)
+		}
 	}
 	if err := atomicfile.Write(opts.SitePath, data, 0o644); err != nil {
 		return fmt.Errorf("web: write %s: %w", opts.SitePath, err)

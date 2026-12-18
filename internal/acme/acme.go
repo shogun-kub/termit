@@ -211,8 +211,15 @@ func (m *Manager) publishChallenge(token, keyAuth string) error {
 		return fmt.Errorf("acme: refusing to publish the challenge token %q", token)
 	}
 	dir := filepath.Dir(m.challengePath(token))
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return fmt.Errorf("acme: create the challenge directory: %w", err)
+	// A service unit may run with UMask=0077, which would make these public directories owner-only;
+	// nginx runs as another user and cannot traverse a 0700 challenge directory. Set the mode explicitly.
+	for _, publicDir := range []string{filepath.Dir(dir), dir} {
+		if err := os.MkdirAll(publicDir, 0o755); err != nil {
+			return fmt.Errorf("acme: create the challenge directory: %w", err)
+		}
+		if err := os.Chmod(publicDir, 0o755); err != nil {
+			return fmt.Errorf("acme: make the challenge directory public: %w", err)
+		}
 	}
 	if err := atomicfile.Write(m.challengePath(token), []byte(keyAuth), 0o644); err != nil {
 		return fmt.Errorf("acme: publish the challenge: %w", err)

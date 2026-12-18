@@ -588,7 +588,7 @@ var messagesUVEN = map[Key]string{
 
 	SubWarpTransportLabel:          "Tunnel",
 	SubWarpTransportHint:           "where it lives: inside the core, in warp-cli, or in the MASQUE sidecar",
-	SubWarpTransportWireguardLabel: "Wireguard",
+	SubWarpTransportWireguardLabel: "WireGuard",
 	SubWarpTransportWireguardHint:  "inside the core: TCP and UDP, no /dev/net/tun",
 	SubWarpTransportProxyLabel:     "Proxy",
 	SubWarpTransportProxyHint:      "warp-cli's SOCKS5: TCP only, needs /dev/net/tun",

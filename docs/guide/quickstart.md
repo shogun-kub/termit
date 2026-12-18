@@ -48,7 +48,7 @@ Log in to the server as `root` and run these commands. They download the newest 
 line installs one), check the file against its published checksum, install the server and its
 systemd unit, give it the probe worker it needs, create the configuration, start the service and
 print its status. `--version vX.Y.Z` installs that release instead of the newest one, where `vX.Y.Z`
-is a release tag — `v0.8.1`, for example.
+is a release tag — `v0.8.2`, for example.
 
 ```bash
 # only when the image has neither curl nor wget

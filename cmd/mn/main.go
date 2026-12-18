@@ -112,7 +112,7 @@ Server:
   serve        run the HTTP API, subscription endpoint and scheduler
   backup       write a consistent snapshot
   restore      restore from a snapshot
-  uninstall    remove the server's units, nginx vhost, certificates, state and user (--purge)
+  uninstall    remove the server's units and nginx vhost; --purge also removes config, database, certificates and user
 
 Admin:
   invite       create and revoke invite codes, and the enrollment rule they meet

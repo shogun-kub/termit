@@ -203,6 +203,69 @@ func TestSubscriptionUsesPairCredentials(t *testing.T) {
 	}
 }
 
+// TestSubscriptionUsesTheLowerEpochForAPeer pins the pair derivation when a node joined after a rotation:
+// both subscriptions read the lower of the two epochs, so an owner and a peer agree on one value even
+// while one row still carries the older epoch.
+func TestSubscriptionUsesTheLowerEpochForAPeer(t *testing.T) {
+	t.Parallel()
+	fx := newFixture(t)
+	ctx := context.Background()
+	if _, err := fx.store.RotateEpoch(ctx, 2, testNow); err != nil {
+		t.Fatalf("RotateEpoch: %v", err)
+	}
+	profile, err := json.Marshal(proto.Profile{
+		Domain: "three.example.com",
+		UUID:   "22222222-3333-4444-8555-666666666666",
+		Path:   "/third/",
+	})
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	if err := fx.store.CreateUV(ctx, store.UV{
+		ID: "uv_three", Domain: "three.example.com", SelfUUID: "22222222-3333-4444-8555-666666666666",
+		ProfileJSON: string(profile), State: store.StateActive, CreatedAt: testNow, CredentialEpoch: 1,
+	}); err != nil {
+		t.Fatalf("CreateUV: %v", err)
+	}
+	wantPair, err := cred.Pair(masterKey, fx.nodeID, "uv_three", 1)
+	if err != nil {
+		t.Fatalf("Pair: %v", err)
+	}
+
+	token := "subscription-token-for-tests"
+	sealed, err := secret.Seal(masterKey, token)
+	if err != nil {
+		t.Fatalf("Seal: %v", err)
+	}
+	if err := fx.store.SetSubTokenHash(ctx, fx.nodeID, secret.Digest(token), sealed); err != nil {
+		t.Fatalf("SetSubTokenHash: %v", err)
+	}
+	fromOwner, _ := fx.subscriptionUUIDs(t, token)
+	if got := fromOwner["three.example.com"]; got != wantPair {
+		t.Errorf("owner's subscription used %q, want the lower-epoch pair", got)
+	}
+	wantHigh, err := cred.Pair(masterKey, fx.nodeID, fx.peerID, 2)
+	if err != nil {
+		t.Fatalf("Pair: %v", err)
+	}
+	if got := fromOwner["two.example.com"]; got != wantHigh {
+		t.Errorf("same-epoch pair used %q, want the epoch-2 pair", got)
+	}
+
+	thirdToken := "subscription-token-three"
+	sealedThird, err := secret.Seal(masterKey, thirdToken)
+	if err != nil {
+		t.Fatalf("Seal: %v", err)
+	}
+	if err := fx.store.SetSubTokenHash(ctx, "uv_three", secret.Digest(thirdToken), sealedThird); err != nil {
+		t.Fatalf("SetSubTokenHash: %v", err)
+	}
+	fromThird, _ := fx.subscriptionUUIDs(t, thirdToken)
+	if got := fromThird["one.example.com"]; got != wantPair {
+		t.Errorf("new node's subscription used %q, want the same lower-epoch pair", got)
+	}
+}
+
 // TestSubscriptionKeepsThePairCredentialAcrossARebuild is the Scenario C promise at the subscription
 // level: a rebuilt node changes its host and path in every list, but the credential the peers use
 // stays the one derived from the node ids.

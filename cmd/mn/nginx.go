@@ -138,8 +138,15 @@ func ensureMNBehindNginx(ctx context.Context, cfg *config.Config, logger *slog.L
 // answers it for the server's name, proving the reload completed before ACME asks for a challenge.
 func waitForChallengeVhost(ctx context.Context, cfg *config.Config) error {
 	dir := filepath.Join(cfg.ACME.ChallengeWebroot, ".well-known", "acme-challenge")
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return fmt.Errorf("create the ACME challenge directory: %w", err)
+	// The service runs under UMask=0077; the marker is served by nginx as another user, so its
+	// path and file need public modes rather than the umask's owner-only ones.
+	for _, publicDir := range []string{cfg.ACME.ChallengeWebroot, filepath.Dir(dir), dir} {
+		if err := os.MkdirAll(publicDir, 0o755); err != nil {
+			return fmt.Errorf("create the ACME challenge directory: %w", err)
+		}
+		if err := os.Chmod(publicDir, 0o755); err != nil {
+			return fmt.Errorf("make the ACME challenge directory public: %w", err)
+		}
 	}
 	var raw [8]byte
 	if _, err := rand.Read(raw[:]); err != nil {
@@ -149,6 +156,10 @@ func waitForChallengeVhost(ctx context.Context, cfg *config.Config) error {
 	path := filepath.Join(dir, token)
 	if err := os.WriteFile(path, []byte("ok\n"), 0o644); err != nil {
 		return fmt.Errorf("write the challenge probe: %w", err)
+	}
+	if err := os.Chmod(path, 0o644); err != nil {
+		_ = os.Remove(path)
+		return fmt.Errorf("make the challenge probe public: %w", err)
 	}
 	defer func() {
 		_ = os.Remove(path)

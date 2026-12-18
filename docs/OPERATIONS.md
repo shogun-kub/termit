@@ -153,7 +153,7 @@ and the server has no `doctor` command to hide one in — because a status call 
 | Flag | Effect |
 |---|---|
 | `--domain` | the name the server answers on; required on a first install, read from the installed configuration on an upgrade |
-| `--version` | `vX.Y.Z` (a release tag, `v0.8.1` for example), or a `vX.Y.Zp1` build; **the newest published release by default** |
+| `--version` | `vX.Y.Z` (a release tag, `v0.8.2` for example), or a `vX.Y.Zp1` build; **the newest published release by default** |
 | `--email` / `--mode` / `--acme-ca` / `--acme-skip-tls-verify` / `--api-prefix` | passed to `termit-mn init` |
 | `--admin-token-out` | where `init` writes the admin token instead of printing it |
 | `--prober-version` / `--no-prober` | the probe worker's Xray-core release (default: the one the nodes run), or none |
@@ -564,7 +564,9 @@ from a sync answer, so until both ends of a pair have synced, that pair carries 
 notices the change within one cycle (the digest now includes the epoch), but do not wait for it — run
 `termit-uv sync` on every node right after the rotation, then check `termit-mn status` on each server: both
 must show the same `epoch` in the `mesh:` line. They will disagree until the peer's journal entry lands,
-which is at most one `pull_every`.
+which is at most one `pull_every`. A node enrolled after a rotation joins the mesh's current epoch; while
+a peer's row still carries an older one, sync and subscriptions derive the pair from the lower epoch, so
+both directions agree.
 
 **What a replica does and does not do today.** It holds a copy of every node row and the transports each
 node serves, it refuses any write to a row another server homes, and its scheduler probes only its own
@@ -628,10 +630,11 @@ the union of both `bans.json` records), and loopback is never banned. The table 
 socket are not cut.
 
 **Lifecycle and backups.** `termit-mn update` restarts only `termit-mn`; a node update leaves the
-server alone. `termit-mn uninstall [--purge]` removes only the server's units, `termit-mn.conf`,
-certificates, database/state, its webroot and (with `--purge`) configuration, master key and service
-user; `termit-uv uninstall [--purge]` removes only the node's. The stock nginx vhost returns only when
-no Termit vhost remains, and nginx keeps running. Keep two backups: `termit-mn backup` for the registry
+server alone. `termit-mn uninstall` removes only the server's units, `termit-mn.conf` and any old
+`inet termit_mn` table; without `--purge` the configuration, database, certificates, ACME webroot and
+service user stay, and `--purge` removes them as well. `termit-uv uninstall [--purge]` removes only the
+node's. The stock nginx vhost returns only when no Termit vhost remains, and nginx keeps running. Keep
+two backups: `termit-mn backup` for the registry
 (the archive includes the master key — without it no pair credential can be derived) and a node
 snapshot of `/etc/termit/uv`, `/var/lib/termit/uv` and the node's certificate files. The master key
 never goes into the node's archive.
@@ -662,7 +665,7 @@ worth knowing:
 
 | Flag | Effect |
 |---|---|
-| `--version` | the release to install, `vX.Y.Z` (a release tag, `v0.8.1` for example) or a `vX.Y.Zp1` build; **the newest published release by default** — `releases/latest` is followed for the tag, so a pre-release is never picked by accident |
+| `--version` | the release to install, `vX.Y.Z` (a release tag, `v0.8.2` for example) or a `vX.Y.Zp1` build; **the newest published release by default** — `releases/latest` is followed for the tag, so a pre-release is never picked by accident |
 | `--base-url` | release directory: an `https://` URL, a `file://` URL or a local path (a mirror, or a USB stick); a local one needs only `cp`, but it cannot answer "newest", so `--version` is required |
 | `--checksum-file` / `--sha256` | verify against a local `SHA256SUMS` or an explicit digest, for a private build |
 | `--no-warp` / `--warp selected --warp-selected …` | the WARP decision (`all` is the default) |
@@ -1289,7 +1292,7 @@ Every one of these is audited on the server.
 | tune the grace | `termit-mn policy set block_after_failed_cycles 4` | how many consecutive failed checks block a node (1–30, default 2 = one grace check); attempts inside a cycle count once |
 | change the enrollment rule | `termit-mn invite policy --mode invite\|invite+approval\|open` | edits `enrollment.mode` in the YAML, comments intact, validated before the write; the running server keeps the old rule until `systemctl restart termit-mn`. `open` needs `--force` |
 | **update the server** | `termit-mn update --check` then `termit-mn update --apply` | backs the registry up first, then the newest published release, verified, swapped, `termit-mn` restarted; rolls the binary back if the restart fails, and the archive is the rollback if the database moved forward (§3) |
-| **uninstall the server** | `termit-mn uninstall [--purge] [--dry-run]` | removes only the server's units, `termit-mn.conf`, certificates, state and (with `--purge`) configuration, webroot and user; on a combined host the node keeps serving and the stock vhost stays parked (§3.5) |
+| **uninstall the server** | `termit-mn uninstall [--purge] [--dry-run]` | removes only the server's units, `termit-mn.conf` and any old `inet termit_mn` table; without `--purge` configuration, database, certificates, webroot and user stay, and `--purge` removes them; on a combined host the node keeps serving and the stock vhost stays parked (§3.5) |
 | **update a node** | `termit-uv upgrade` (on the node) | installs the build the server reported (`termit-uv status` prints it as `server:`), verifies it, keeps `termit-uv.prev`, converges and syncs with the new binary; `--check` reports only, `--to vX.Y.Z` names a release (§4) |
 | **node blocked itself** | `termit-uv unblock` (on the node) | Scenario B: the server re-verifies DNS and the tunnel before re-admitting |
 | **node moved host** | `termit-uv migrate --relocate --domain new.example.net` | Scenario C |
@@ -1378,7 +1381,7 @@ A release is one command, and CI runs the same one on a tag:
 go run ./deploy/release --version vX.Y.Z --out dist
 ```
 
-`vX.Y.Z` is the version being cut — `v0.8.1`, for example — and it is the branch, the tag and the
+`vX.Y.Z` is the version being cut — `v0.8.2`, for example — and it is the branch, the tag and the
 changelog heading at once.
 
 It cross-compiles both binaries for `linux/amd64` and `linux/arm64` with `CGO_ENABLED=0 -trimpath`, stamps
@@ -1463,8 +1466,9 @@ download; `--all` does both; `--toolchain` removes Go itself.
 ## 13. The host firewall (opt-in)
 
 Termit ships a firewall and never turns it on. One nftables table per component — `inet termit_uv` on a
-node, `inet termit_mn` on the server — exists only after an operator types `termit-uv firewall on`;
-`init`, `sync`, the agent, the menus and every timer leave it alone, and `firewall off` deletes it and
+node, `inet termit_mn` on the server, and only `inet termit_uv` on a combined host (§3.5) — exists only
+after an operator types `termit-uv firewall on`; `init`, `sync`, the agent, the menus and every timer
+leave it alone, and `firewall off` deletes it and
 leaves the host exactly as it was. That last sentence is a lab assertion, not a promise: the test
 compares `nft list ruleset` before and after. Nothing here is required for the tunnel to work — it is
 host hardening for a machine with a public address.

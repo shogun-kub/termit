@@ -291,6 +291,7 @@ Two things worth remembering:
    `certificate failed`, and the old certificate keeps serving (`200`). Nothing is written until the
    CA returns the chain, and `writeCertificate` writes the key before the certificate so a reader never
    sees one without the other.
+
 ## S12 (M1.6) — A whole lifecycle on one box
 
 Fresh host → install → reboot → uninstall → install again, all on `termit-uv1`. The node survived the
@@ -318,6 +319,7 @@ Two smaller observations:
   poll or wait a second before concluding anything.
 - The stock Debian vhost answers `200` again after uninstall, which is the behaviour an operator
   expects: Termit removes what it created and puts back what it moved.
+
 ## S13 (M2.1) — SQLite through modernc, and three things it refuses
 
 The choice is `modernc.org/sqlite`: pure Go, so `CGO_ENABLED=0` and cross-compilation still work. The
@@ -343,6 +345,7 @@ registry gets corrupted.
 
 File modes are part of the contract here: the database is `0600` (it holds hashes and node metadata,
 not public data) and the master key is `0600` with a writer that refuses to replace an existing one.
+
 ## S14 (M2.2) — credentials are digests, not password hashes
 
 The first version of `internal/mn/secret` stored Argon2id hashes with a per-value salt. That is the
@@ -371,6 +374,7 @@ Two related details from the same milestone:
 - The invite is consumed in the same transaction that inserts the node. A refusal (bad URL, DNS
   mismatch, failed probe) must not burn an invite, and a node must not exist without the invite that
   admitted it.
+
 ## S15 (M2.2) — two defects that both looked like a broken node
 
 Enrolling the first real node took four attempts, and every failure had the same shape: the probe
@@ -396,6 +400,7 @@ about the *probe* until proven otherwise.
 A third, smaller finding: `openssl verify -CAfile root.pem fullchain.pem` failing does not mean the
 root is wrong. It does not use the second certificate in the file as an intermediate; `-untrusted`
 does. One more way to misread a certificate problem as a trust problem.
+
 ## S16 (0.5.0) — what a QUIC transport looks like on the wire, and what it costs
 
 Hysteria2 was evaluated on 2026-11-20/21 as the second transport (§3.6.2): one production node (1 vCPU,

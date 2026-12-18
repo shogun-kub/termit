@@ -50,7 +50,7 @@ a provisioning script is a hang, not a convenience.
 └──────────────────────────────────────────────────────────────────────┘
 ```
 
-`vX.Y.Z` in the header is this node's build (`v0.8.1`, for example) and the `server` line is the
+`vX.Y.Z` in the header is this node's build (`v0.8.2`, for example) and the `server` line is the
 management server's.
 
 Answer with the number or with the label — `1` and `State` are the same answer, because
@@ -171,8 +171,8 @@ Seven choices; `0` goes back up.
 - `admin rotate` — replace the admin token you are using
 - `backup` — write a consistent snapshot
 - `restore` — put the database and certificates back; asks for the archive and says the server must be stopped
-- `uninstall` — remove the server's units, nginx vhost, certificates, state and user; the second question
-  adds `--purge`, which also removes the configuration, database, webroot and service user
+- `uninstall` — remove the server's units and nginx vhost; the second question adds `--purge`, which also
+  removes the configuration, database, certificates, ACME webroot and service user
 - `update` — install the newest published release and restart the server; asks first, keeps the previous
   binary beside it, and puts it back if the restart fails
 - `update --check` — ask GitHub whether a newer release exists; installs nothing
@@ -184,6 +184,7 @@ Seven choices; `0` goes back up.
   rotation on half a mesh is worse than none)
 
 **Help** — every command and flag.
+
 ## What the menu does not offer
 
 Every command the help lists is reachable from the menu except the ones below. Each is either run by a

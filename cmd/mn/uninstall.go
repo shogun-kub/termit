@@ -39,6 +39,7 @@ type mnUninstallOptions struct {
 	NginxSite    string
 	NginxEnabled string
 	Webroot      string
+	UnitDir      string
 }
 
 type mnUninstallReport struct {
@@ -80,6 +81,7 @@ func runUninstall(args []string, stdout, stderr io.Writer) int {
 		NginxSite:    colocated.MNNginxSite,
 		NginxEnabled: colocated.MNNginxEnabled,
 		Webroot:      cfg.ACME.ChallengeWebroot,
+		UnitDir:      "/etc/systemd/system",
 	})
 	verb := "removed"
 	if *dryRun {
@@ -118,6 +120,9 @@ func uninstallServer(ctx context.Context, cfg *config.Config, opts mnUninstallOp
 	if opts.NginxEnabled == "" {
 		opts.NginxEnabled = colocated.MNNginxEnabled
 	}
+	if opts.UnitDir == "" {
+		opts.UnitDir = "/etc/systemd/system"
+	}
 	report := &mnUninstallReport{}
 	configDir := filepath.Dir(opts.ConfigPath)
 	dataDir := cfg.DataDir
@@ -133,6 +138,15 @@ func uninstallServer(ctx context.Context, cfg *config.Config, opts mnUninstallOp
 		if _, err := opts.Exec.Run(ctx, install.Cmd{Name: "systemctl", Args: args}); err != nil {
 			// Missing units are normal on a partly installed server; the report does not fail for them.
 			_ = err
+		}
+		for _, unit := range serverUnits {
+			path := filepath.Join(opts.UnitDir, unit)
+			if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+				report.Warnings = append(report.Warnings, "remove unit file "+path+": "+err.Error())
+			}
+		}
+		if _, err := opts.Exec.Run(ctx, install.Cmd{Name: "systemctl", Args: []string{"daemon-reload"}}); err != nil {
+			report.Warnings = append(report.Warnings, "reload systemd after removing unit files: "+err.Error())
 		}
 		report.Removed = append(report.Removed, "systemd units: "+strings.Join(serverUnits, ", "))
 	}

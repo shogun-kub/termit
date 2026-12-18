@@ -199,6 +199,47 @@ func TestEnsureReusesValidCertificate(t *testing.T) {
 	}
 }
 
+// TestPublishChallengeMakesItsDirectoriesPublic pins the combined-host contract under the server
+// unit's UMask=0077: nginx runs as another user, so the challenge path must be readable and traversable
+// even if it was created owner-only.
+func TestPublishChallengeMakesItsDirectoriesPublic(t *testing.T) {
+	t.Parallel()
+	challengeDir := filepath.Join(t.TempDir(), "mn-acme")
+	nested := filepath.Join(challengeDir, ".well-known", "acme-challenge")
+	if err := os.MkdirAll(nested, 0o700); err != nil {
+		t.Fatalf("MkdirAll: %v", err)
+	}
+	for _, dir := range []string{filepath.Join(challengeDir, ".well-known"), nested} {
+		if err := os.Chmod(dir, 0o700); err != nil {
+			t.Fatalf("chmod %s: %v", dir, err)
+		}
+	}
+	m := &Manager{cfg: Config{ChallengeDir: challengeDir}}
+	if err := m.publishChallenge("token-1", "key-auth"); err != nil {
+		t.Fatalf("publishChallenge: %v", err)
+	}
+	for _, dir := range []string{filepath.Join(challengeDir, ".well-known"), nested} {
+		info, err := os.Stat(dir)
+		if err != nil {
+			t.Fatalf("stat %s: %v", dir, err)
+		}
+		if runtime.GOOS != "windows" {
+			if mode := info.Mode().Perm(); mode != 0o755 {
+				t.Errorf("%s mode = %o, want 755", dir, mode)
+			}
+		}
+	}
+	info, err := os.Stat(m.challengePath("token-1"))
+	if err != nil {
+		t.Fatalf("stat challenge: %v", err)
+	}
+	if runtime.GOOS != "windows" {
+		if mode := info.Mode().Perm(); mode != 0o644 {
+			t.Errorf("challenge token mode = %o, want 644", mode)
+		}
+	}
+}
+
 func TestCertNotAfterRejectsGarbage(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "bad.pem")

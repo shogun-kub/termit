@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -26,6 +27,9 @@ func TestApplyWritesEnablesAndReloadsAfterValidation(t *testing.T) {
 	}
 	applySpec := spec()
 	applySpec.ACMEWebroot = filepath.Join(dir, "mn-acme")
+	if err := os.MkdirAll(applySpec.ACMEWebroot, 0o700); err != nil {
+		t.Fatalf("mkdir webroot: %v", err)
+	}
 	if err := web.Apply(context.Background(), web.ApplyOptions{
 		Spec:        applySpec,
 		SitePath:    site,
@@ -33,6 +37,11 @@ func TestApplyWritesEnablesAndReloadsAfterValidation(t *testing.T) {
 		Run:         run,
 	}); err != nil {
 		t.Fatalf("Apply: %v", err)
+	}
+	if info, err := os.Stat(applySpec.ACMEWebroot); err != nil {
+		t.Fatalf("stat webroot: %v", err)
+	} else if runtime.GOOS != "windows" && info.Mode().Perm() != 0o755 {
+		t.Errorf("ACME webroot mode = %o, want 755", info.Mode().Perm())
 	}
 	if _, err := os.Stat(site); err != nil {
 		t.Fatalf("site not written: %v", err)
